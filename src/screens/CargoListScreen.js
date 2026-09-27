@@ -17,13 +17,25 @@ export default function CargoListScreen() {
   const navigation = useNavigation();
   const { userData } = useUser();
   const currentUser = userData?.user || userData || {};
-  const currentRoleName = String(currentUser.role?.name || currentUser.role || '').toLowerCase().trim();
-  const currentRoleId = Number(currentUser.role_id || currentUser.role?.id);
+  const currentRoleName = String(
+    currentUser.role?.name || currentUser.role || currentUser.role_name || ''
+  ).toLowerCase().trim();
+  const currentRoleId = Number(currentUser.role_id || currentUser.role?.id || userData?.role_id);
+  
+  const isStaffRole =
+    currentRoleName === 'staff' ||
+    currentRoleName.includes('staff') ||
+    currentRoleName === 'collector' ||
+    currentRoleName === 'driver';
+
   const canEditCargo =
-    currentRoleId === 1 ||
-    currentRoleId === 2 ||
-    currentRoleName === 'admin' ||
-    currentRoleName === 'super admin';
+    !isStaffRole &&
+    (currentRoleName === 'admin' ||
+      currentRoleName === 'super admin' ||
+      currentRoleName === 'superadmin' ||
+      currentRoleName === 'super_admin' ||
+      currentRoleName === 'administrator' ||
+      currentRoleId === 1);
   
   const [cargos, setCargos] = useState([]);
   const [loading, setLoading] = useState(true);

@@ -25,6 +25,9 @@ export default function SettingScreen() {
         onPress: async () => {
           try {
             await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
+            await AsyncStorage.removeItem('userToken');
+          } catch (e) {
+            console.error('Logout error:', e);
           } finally {
             setUserData({
               name: '',

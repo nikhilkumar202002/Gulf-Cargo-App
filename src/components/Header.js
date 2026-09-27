@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet, Modal, 
-  Pressable, Image, Alert 
+  Pressable, Image, Alert, Platform 
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -21,28 +21,45 @@ const Header = () => {
   const toggleMenu = () => setMenuVisible(!menuVisible);
   const closeMenu = () => setMenuVisible(false);
 
-  const handleLogout = () => {
+  const performLogout = async () => {
     closeMenu();
-    Alert.alert('Logout', 'Are you sure?', [
-      { text: 'Cancel', style: 'cancel' },
-      { 
-        text: 'Logout', 
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
-          } finally {
-            setUserData({
-              name: '',
-              branchName: '',
-              email: '',
-              profilePic: null,
-            });
-            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-          }
+    try {
+      await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
+      await AsyncStorage.removeItem('userToken');
+    } catch (e) {
+      console.error('Logout error:', e);
+    } finally {
+      setUserData({
+        name: '',
+        branchName: '',
+        email: '',
+        profilePic: null,
+      });
+      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+    }
+  };
+
+  const handleLogout = () => {
+    if (Platform.OS === 'web') {
+      closeMenu();
+      if (typeof window !== 'undefined' && window.confirm) {
+        if (window.confirm('Are you sure you want to logout?')) {
+          performLogout();
         }
+      } else {
+        performLogout();
       }
-    ]);
+    } else {
+      closeMenu();
+      Alert.alert('Logout', 'Are you sure you want to logout?', [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Logout', 
+          style: 'destructive',
+          onPress: performLogout
+        }
+      ]);
+    }
   };
 
   return (
