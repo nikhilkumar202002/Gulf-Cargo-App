@@ -17,14 +17,15 @@ export default function Step6Review({ data }) {
 
   // Financial Calculations
   const subtotalValue = parseFloat(data.amount_total_weight) || 0;
-  const otherChargeKeys = ['duty', 'packing_charge', 'additional_packing_charge', 'insurance', 'awb_fee', 'other_charges'];
+  const otherChargeKeys = ['duty', 'packing_charge', 'additional_packing_charge', 'insurance', 'awb_fee', 'volume_weight', 'other_charges'];
   const billChargesValue = otherChargeKeys.reduce((sum, key) => sum + (parseFloat(data[`amount_${key}`]) || 0), 0);
   
   // Additional calculations for API fields
   const totalCost = subtotalValue;
   const billCharges = billChargesValue;
   const vatCost = parseFloat(data.amount_vat) || 0; // Only use if provided
-  const netTotal = totalCost + billCharges + vatCost;
+  const discountAmount = parseFloat(data.amount_discount) || 0;
+  const netTotal = totalCost + billCharges + vatCost - discountAmount;
   
   // Flatten Items for display
   const allItems = data.boxes ? data.boxes.flatMap((box, boxIndex) => 
@@ -186,6 +187,7 @@ export default function Step6Review({ data }) {
             <InfoRow label="Subtotal (Weight)" value={formatCurrency(totalCost)} suffix="SAR" isBold />
             <InfoRow label="Bill Charges" value={formatCurrency(billCharges)} suffix="SAR" isBold />
             {vatCost > 0 && <InfoRow label="VAT" value={formatCurrency(vatCost)} suffix="SAR" isBold />}
+            {discountAmount > 0 && <InfoRow label="Discount" value={`-${formatCurrency(discountAmount)}`} suffix="SAR" isBold isRed />}
             
             <View style={styles.netTotalRow}>
                 <Text style={styles.netTotalLabel}>NET Total</Text>
@@ -273,6 +275,9 @@ const styles = StyleSheet.create({
   },
   boldValue: {
     fontWeight: '600',
+  },
+  redValue: {
+    color: '#991B1B',
   },
   
   divider: {

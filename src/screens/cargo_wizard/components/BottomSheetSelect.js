@@ -1,38 +1,44 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Modal, View, Text, TouchableOpacity, FlatList, StyleSheet, 
-  TouchableWithoutFeedback, TextInput, KeyboardAvoidingView, Platform 
+  TouchableWithoutFeedback, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator 
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import colors from '../../../styles/colors'; 
 
-export default function BottomSheetSelect({ visible, title, data, onClose, onSelect, placeholder = "Search Name or Number..." }) {
+export default function BottomSheetSelect({
+  visible,
+  title,
+  data,
+  onClose,
+  onSelect,
+  placeholder = "Search Name or Number...",
+  onEndReached,
+  loadingMore = false,
+}) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filteredData, setFilteredData] = useState([]);
 
   useEffect(() => {
     if (visible) {
-        setFilteredData(Array.isArray(data) ? data : []);
-        setSearchQuery('');
+      setSearchQuery('');
     }
-  }, [visible, data]);
+  }, [visible]);
+
+  const filteredData = useMemo(() => {
+    const list = Array.isArray(data) ? data : [];
+    if (!searchQuery) return list;
+
+    const lowerText = searchQuery.toLowerCase();
+    return list.filter(item => {
+      const name = (item.name || '').toLowerCase();
+      const phone = (item.phone || item.mobile || item.contact_number || '').toString();
+      const whatsapp = (item.whatsapp_number || item.whatsapp || '').toString();
+      return name.includes(lowerText) || phone.includes(lowerText) || whatsapp.includes(lowerText);
+    });
+  }, [data, searchQuery]);
 
   const handleSearch = (text) => {
     setSearchQuery(text);
-    if (text) {
-      const lowerText = text.toLowerCase();
-      const newData = data.filter(item => {
-        const name = (item.name || '').toLowerCase();
-        // Check all possible number fields
-        const phone = (item.phone || item.mobile || item.contact_number || '').toString();
-        const whatsapp = (item.whatsapp_number || item.whatsapp || '').toString();
-        
-        return name.includes(lowerText) || phone.includes(lowerText) || whatsapp.includes(lowerText);
-      });
-      setFilteredData(newData);
-    } else {
-      setFilteredData(data);
-    }
   };
 
   return (
@@ -76,10 +82,19 @@ export default function BottomSheetSelect({ visible, title, data, onClose, onSel
             {/* List Data */}
             <FlatList
               data={filteredData}
-              keyExtractor={(item) => item.id ? item.id.toString() : Math.random().toString()}
+              keyExtractor={(item, index) => item.id ? item.id.toString() : String(index)}
               keyboardShouldPersistTaps="handled"
               style={{ flex: 1 }}
               contentContainerStyle={{ paddingBottom: 24 }}
+              onEndReached={onEndReached}
+              onEndReachedThreshold={0.4}
+              ListFooterComponent={
+                loadingMore ? (
+                  <View style={styles.footerLoader}>
+                    <ActivityIndicator size="small" color={colors.secondary} />
+                  </View>
+                ) : null
+              }
               renderItem={({ item }) => {
                   // normalize data for display
                   const contactNum = item.phone || item.mobile || item.contact_number;
@@ -228,5 +243,10 @@ const styles = StyleSheet.create({
     emptyText: { 
         color: '#999', 
         fontSize: 14 
+    },
+    footerLoader: {
+        paddingVertical: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
     }
 });

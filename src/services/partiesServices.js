@@ -17,19 +17,21 @@ export const getActiveParties = () => {
   });
 };
 
-// 4. Get Senders (GET /parties?customer_type_id=1)
-export const getSenderParties = () => {
+// 4. Get Senders (GET /parties?customer_type_id=1&page=1)
+export const getSenderParties = (page = 1, extraParams = {}) => {
   return API.get('/parties', {
-    params: { customer_type_id: 1 }
+    params: { customer_type_id: 1, page, ...extraParams }
   });
 };
 
-// 5. Get Receivers (GET /parties?status=0&customer_type_id=2)
-export const getReceiverParties = () => {
+// 5. Get Receivers (GET /parties?status=1&customer_type_id=2&page=1)
+export const getReceiverParties = (page = 1, extraParams = {}) => {
   return API.get('/parties', {
     params: { 
       status: 1,  // <--- CHANGE THIS FROM 0 TO 1
-      customer_type_id: 2 
+      customer_type_id: 2,
+      page,
+      ...extraParams
     }
   });
 };

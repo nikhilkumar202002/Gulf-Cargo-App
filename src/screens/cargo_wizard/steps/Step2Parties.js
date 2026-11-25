@@ -13,9 +13,16 @@ export default function Step2Parties({ data, update }) {
   const { userData } = useUser();
   const [loading, setLoading] = useState(false);
   
-  // Lists
+  // Lists & Pagination State
   const [sendersList, setSendersList] = useState([]);
+  const [senderPage, setSenderPage] = useState(1);
+  const [senderLastPage, setSenderLastPage] = useState(1);
+  const [senderLoadingMore, setSenderLoadingMore] = useState(false);
+
   const [receiversList, setReceiversList] = useState([]);
+  const [receiverPage, setReceiverPage] = useState(1);
+  const [receiverLastPage, setReceiverLastPage] = useState(1);
+  const [receiverLoadingMore, setReceiverLoadingMore] = useState(false);
   
   // UI State
   const [viewMode, setViewMode] = useState('list'); 
@@ -26,16 +33,67 @@ export default function Step2Parties({ data, update }) {
     fetchParties();
   }, []);
 
+  const parsePaginatedParties = (res, pageNum) => {
+    const rawList = res?.data?.data ?? res?.data ?? [];
+    const list = Array.isArray(rawList) ? rawList : [];
+    const meta = res?.data?.meta || res?.data || {};
+    const lastPage = meta.last_page || (list.length < 10 ? pageNum : pageNum + 1);
+    return { list, lastPage };
+  };
+
+  const mergeUniqueParties = (prev, next, pageNum) => {
+    if (pageNum === 1) return next;
+    const existingIds = new Set(prev.map(item => item.id));
+    return [...prev, ...next.filter(item => !existingIds.has(item.id))];
+  };
+
   const fetchParties = async () => {
     setLoading(true);
     try {
-      const [sRes, rRes] = await Promise.all([getSenderParties(), getReceiverParties()]);
-      setSendersList(sRes.data.data || sRes.data || []);
-      setReceiversList(rRes.data.data || rRes.data || []);
+      const [sRes, rRes] = await Promise.all([getSenderParties(1), getReceiverParties(1)]);
+      const sParsed = parsePaginatedParties(sRes, 1);
+      const rParsed = parsePaginatedParties(rRes, 1);
+
+      setSendersList(sParsed.list);
+      setSenderPage(1);
+      setSenderLastPage(sParsed.lastPage);
+
+      setReceiversList(rParsed.list);
+      setReceiverPage(1);
+      setReceiverLastPage(rParsed.lastPage);
     } catch (e) {
       // Silently handle fetch errors
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMoreParties = async (type) => {
+    const isSender = type === 'sender';
+    const currentPage = isSender ? senderPage : receiverPage;
+    const lastPage = isSender ? senderLastPage : receiverLastPage;
+    const isLoadingMore = isSender ? senderLoadingMore : receiverLoadingMore;
+
+    if (loading || isLoadingMore || currentPage >= lastPage) return;
+
+    const nextPage = currentPage + 1;
+    const setLoadingMore = isSender ? setSenderLoadingMore : setReceiverLoadingMore;
+    const setList = isSender ? setSendersList : setReceiversList;
+    const setPage = isSender ? setSenderPage : setReceiverPage;
+    const setLastPage = isSender ? setSenderLastPage : setReceiverLastPage;
+    const fetcher = isSender ? getSenderParties : getReceiverParties;
+
+    setLoadingMore(true);
+    try {
+      const res = await fetcher(nextPage);
+      const parsed = parsePaginatedParties(res, nextPage);
+      setList(prev => mergeUniqueParties(prev, parsed.list, nextPage));
+      setPage(nextPage);
+      setLastPage(parsed.lastPage);
+    } catch (e) {
+      // Silently handle pagination errors
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -193,6 +251,8 @@ export default function Step2Parties({ data, update }) {
           data={sendersList} 
           onClose={() => setShowSenderSelect(false)} 
           onSelect={(i) => update('sender', i)} 
+          onEndReached={() => loadMoreParties('sender')}
+          loadingMore={senderLoadingMore}
         />
         
         <BottomSheetSelect 
@@ -201,6 +261,8 @@ export default function Step2Parties({ data, update }) {
           data={receiversList} 
           onClose={() => setShowReceiverSelect(false)} 
           onSelect={(i) => update('receiver', i)} 
+          onEndReached={() => loadMoreParties('receiver')}
+          loadingMore={receiverLoadingMore}
         />
 
         {/* CREATE PARTY MODAL */}

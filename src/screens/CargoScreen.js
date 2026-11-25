@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet, Alert, 
-  ActivityIndicator, KeyboardAvoidingView, Platform, StatusBar 
+  ActivityIndicator, KeyboardAvoidingView, Platform, StatusBar, ScrollView 
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -114,7 +114,7 @@ export default function CargoScreen() {
     const amount_additional_packing_charge = (formData.quantity_additional_packing_charge || 0) * (formData.unit_rate_additional_packing_charge || 0);
     const amount_insurance = (formData.quantity_insurance || 0) * (formData.unit_rate_insurance || 0);
     const amount_awb_fee = (formData.quantity_awb_fee || 0) * (formData.unit_rate_awb_fee || 0);
-    const amount_vat_amount = (formData.quantity_vat_amount || 0) * (formData.unit_rate_vat_amount || 0);
+    const amount_vat_amount = (parseFloat(formData.quantity_vat ?? formData.quantity_vat_amount ?? 0) || 0) * (parseFloat(formData.unit_rate_vat ?? formData.unit_rate_vat_amount ?? 0) || 0);
     const amount_volume_weight = (formData.quantity_volume_weight || 0) * (formData.unit_rate_volume_weight || 0);
     const amount_discount = (formData.quantity_discount || 0) * (formData.unit_rate_discount || 0);
     const amount_other_charges = (formData.quantity_other_charges || 0) * (formData.unit_rate_other_charges || 0);
@@ -122,7 +122,7 @@ export default function CargoScreen() {
     const totalWeight = formData.boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0);
     const total_cost = amount_total_weight;
     const bill_charges = amount_duty + amount_packing_charge + amount_additional_packing_charge + amount_insurance + amount_awb_fee + amount_volume_weight + amount_other_charges;
-    const net_total = total_cost + bill_charges + amount_vat_amount;
+    const net_total = total_cost + bill_charges + amount_vat_amount - amount_discount;
     const vat_cost = amount_vat_amount;
 
     setFormData(prev => ({
@@ -131,6 +131,7 @@ export default function CargoScreen() {
       total_cost,
       bill_charges,
       net_total,
+      total_amount: net_total,
       vat_cost,
       amount_total_weight,
       amount_duty,
@@ -159,7 +160,7 @@ export default function CargoScreen() {
     const amount_additional_packing_charge = (formData.quantity_additional_packing_charge || 0) * (formData.unit_rate_additional_packing_charge || 0);
     const amount_insurance = (formData.quantity_insurance || 0) * (formData.unit_rate_insurance || 0);
     const amount_awb_fee = (formData.quantity_awb_fee || 0) * (formData.unit_rate_awb_fee || 0);
-    const amount_vat_amount = (formData.quantity_vat_amount || 0) * (formData.unit_rate_vat_amount || 0);
+    const amount_vat_amount = (parseFloat(formData.quantity_vat ?? formData.quantity_vat_amount ?? 0) || 0) * (parseFloat(formData.unit_rate_vat ?? formData.unit_rate_vat_amount ?? 0) || 0);
     const amount_volume_weight = (formData.quantity_volume_weight || 0) * (formData.unit_rate_volume_weight || 0);
     const amount_discount = (formData.quantity_discount || 0) * (formData.unit_rate_discount || 0);
     const amount_other_charges = (formData.quantity_other_charges || 0) * (formData.unit_rate_other_charges || 0);
@@ -173,10 +174,10 @@ export default function CargoScreen() {
     const total_cost = amount_total_weight;
     // bill_charges is the sum of other charges
     const bill_charges = amount_duty + amount_packing_charge + amount_additional_packing_charge + amount_insurance + amount_awb_fee + amount_volume_weight + amount_other_charges;
-    // net_total is total_cost + bill_charges
-    const net_total = total_cost + bill_charges;
     // vat_cost
     const vat_cost = amount_vat_amount;
+    // net_total is total_cost + bill_charges + vat_cost - amount_discount
+    const net_total = total_cost + bill_charges + vat_cost - amount_discount;
 
     // Format data for API
     const submitData = {
@@ -197,6 +198,7 @@ export default function CargoScreen() {
       vat_percentage: parseFloat(formData.vat_percentage || 0).toFixed(2),
       vat_cost: parseFloat(vat_cost).toFixed(2),
       net_total: parseFloat(net_total).toFixed(2),
+      total_amount: parseFloat(net_total).toFixed(2),
       // Update amounts
       amount_total_weight: parseFloat(amount_total_weight).toFixed(2),
       amount_duty: parseFloat(amount_duty).toFixed(2),
@@ -324,10 +326,16 @@ export default function CargoScreen() {
           </View>
         </View>
 
-        <View style={styles.contentContainer}>{renderStep()}</View>
-        
-        {/* Styled Footer matching UI exactly */}
-        <View style={styles.footer}>
+        <ScrollView
+          style={styles.contentContainer}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {renderStep()}
+
+          {/* Footer aligned after step content */}
+          <View style={styles.footer}>
           {currentStep > 1 && (
             <TouchableOpacity 
               style={[styles.btn, styles.backBtn]} 
@@ -353,6 +361,7 @@ export default function CargoScreen() {
             )}
           </TouchableOpacity>
         </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -378,8 +387,9 @@ const styles = StyleSheet.create({
   progressBarBg: { height: 4, backgroundColor: '#E5E7EB', width: '100%' },
   progressBarFill: { height: '100%', backgroundColor: '#ed2624' },
   
-  contentContainer: { flex: 1, paddingHorizontal: 20 },
-  footer: { flexDirection: 'row', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 130, backgroundColor: '#F9FAFB' },
+  contentContainer: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 130, flexGrow: 1 },
+  footer: { flexDirection: 'row', paddingTop: 16, paddingBottom: 8, backgroundColor: '#F9FAFB' },
   btn: { height: 50, borderRadius: 8, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 8 },
   backBtn: { flex: 0.3, backgroundColor: '#fff', borderWidth: 1, borderColor: '#D1D5DB', marginRight: 10 },
   backBtnText: { color: '#374151', fontSize: 16, fontWeight: '500', fontFamily: 'InstrumentSans-Regular' },
