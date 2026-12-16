@@ -25,16 +25,13 @@ export default function PartiesScreen() {
   const receivers = usePaginatedParties(getReceiverParties);
   const current = activeTab === 'sender' ? senders : receivers;
 
-  // Reload both lists whenever the tab is shown (picks up edits / deletions).
   useEffect(() => {
     if (isFocused) {
       senders.refresh();
       receivers.refresh();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFocused]);
 
-  // Derived instead of stored: the search used to be wiped every time data reloaded.
   const filteredData = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return current.items;
@@ -57,7 +54,6 @@ export default function PartiesScreen() {
         navigation.navigate('PartyDetails', { id: party.id });
         break;
       case 'edit': {
-        // Route based on the party's own type (1 = Sender, 2 = Receiver)
         const typeId = Number(party.customer_type_id || (activeTab === 'sender' ? 1 : 2));
         navigation.navigate(typeId === 1 ? 'EditSender' : 'EditReceiver', { id: party.id });
         break;
@@ -93,7 +89,6 @@ export default function PartiesScreen() {
   };
 
   const renderItem = ({ item }) => {
-    // Handle field variations for both senders and receivers
     const phone = item.phone || item.mobile || item.contact_number || item.phone_number || item.contact_mobile || '';
     const whatsapp = item.whatsapp || item.whatsapp_number || item.whatsapp_mobile || item.mobile || item.phone || '';
     const location = item.address || item.city || item.location || item.country || '';
@@ -109,12 +104,10 @@ export default function PartiesScreen() {
         onPress={() => navigation.navigate('PartyDetails', { id: item.id })}
         style={styles.partyItem}
       >
-        {/* Left Avatar */}
         <View style={[styles.cardAvatar, { backgroundColor: avatarBg }]}>
           <Text style={[styles.cardAvatarText, { color: accentColor }]}>{initial}</Text>
         </View>
 
-        {/* Main Content */}
         <View style={styles.itemMainContent}>
           <View style={styles.itemTopRow}>
             <Text style={styles.partyName} numberOfLines={1}>{item.name}</Text>
@@ -151,7 +144,6 @@ export default function PartiesScreen() {
           ) : null}
         </View>
 
-        {/* Right accent bar */}
         <View style={[styles.cardRightBar, { backgroundColor: accentColor }]} />
       </TouchableOpacity>
     );
@@ -159,7 +151,6 @@ export default function PartiesScreen() {
 
   return (
     <View style={styles.container}>
-      {/* 1. Integrated Header Section */}
       <View style={styles.topSection}>
         <View style={styles.searchContainer}>
             <MaterialCommunityIcons name="magnify" size={20} color="#94A3B8" />
@@ -188,7 +179,6 @@ export default function PartiesScreen() {
         </View>
       </View>
 
-      {/* 2. List Body */}
       {current.loading && current.items.length === 0 ? (
         <SkeletonLoader variant="list" count={5} />
       ) : current.error && current.items.length === 0 ? (
@@ -211,7 +201,6 @@ export default function PartiesScreen() {
           contentContainerStyle={styles.listInside}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={current.loading || deleting} onRefresh={current.refresh} tintColor={colors.primary} />}
-          // Search filters what is loaded, so keep paging while searching too
           onEndReached={current.loadMore}
           onEndReachedThreshold={0.4}
           ListFooterComponent={current.loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null}
@@ -226,14 +215,11 @@ export default function PartiesScreen() {
         />
       )}
 
-      {/* Action Sheet Modal */}
       <Modal visible={menuVisible} transparent animationType="slide" onRequestClose={() => setMenuVisible(false)}>
         <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
           <Pressable onPress={(e) => e.stopPropagation()} style={styles.contextMenu}>
-            {/* Drag Handle */}
             <View style={styles.dragHandle} />
 
-            {/* Party Identity */}
             <View style={styles.menuPartyRow}>
               <View style={[styles.menuAvatar, { backgroundColor: activeTab === 'sender' ? '#FDECEA' : '#EEF0FD' }]}>
                 <Text style={[styles.menuAvatarText, { color: activeTab === 'sender' ? '#C7245C' : '#5B6EF5' }]}>
@@ -248,7 +234,6 @@ export default function PartiesScreen() {
 
             <View style={styles.menuDivider} />
 
-            {/* Actions */}
             <TouchableOpacity style={styles.menuOption} onPress={() => handleMenuAction('view')}>
               <View style={[styles.menuOptionIcon, { backgroundColor: '#EFF6FF' }]}>
                 <MaterialCommunityIcons name="eye-outline" size={20} color="#3B82F6" />
@@ -295,7 +280,6 @@ export default function PartiesScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F9F9F9', paddingHorizontal: 0 },
   
-  // Header Section
   topSection: { 
     paddingHorizontal: 16, 
     paddingTop: 10, 
@@ -316,7 +300,6 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, marginLeft: 8, fontSize: 14, color: '#1E293B', fontWeight: '500', fontFamily: 'InstrumentSans-Regular' },
 
-  // Tabs
   tabBar: { 
     flexDirection: 'row', 
     marginTop: 10, 
@@ -343,7 +326,6 @@ const styles = StyleSheet.create({
   tabLabelSenderActive: { color: '#FFFFFF', fontFamily: 'InstrumentSans-Regular' },
   tabLabelReceiverActive: { color: '#FFFFFF', fontFamily: 'InstrumentSans-Regular' },
 
-  // List Items
   listInside: { padding: 12, paddingTop: 10, paddingBottom: 90 },
   partyItem: {
     flexDirection: 'row',
@@ -441,7 +423,6 @@ const styles = StyleSheet.create({
     fontFamily: 'InstrumentSans-Regular'
   },
 
-  // Context Menu Modal
   modalOverlay: { 
     flex: 1, 
     backgroundColor: 'rgba(15, 23, 42, 0.55)', 

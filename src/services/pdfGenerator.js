@@ -8,8 +8,6 @@ import { Alert } from 'react-native';
 import { getApiErrorMessage } from '../utils/apiError';
 import { labelOf } from '../utils/format';
 
-// Every user-entered value goes into HTML: escape it so a name like "A<B" or
-// "Tom & Co" cannot break the bill layout.
 const esc = (value) => String(value ?? '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -17,11 +15,9 @@ const esc = (value) => String(value ?? '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
-// Inline party on the cargo may be an object or just an id; fall back to the flat name.
 const inlineParty = (relation, flatName) =>
   (relation && typeof relation === 'object' ? relation : { name: flatName || '' });
 
-// --- HELPERS ---
 const fmtMoney = (amount) => {
   return Number(amount || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 };
@@ -37,7 +33,6 @@ const formatPhone = (phone) => {
   return str.startsWith('+') ? str : '+' + str;
 };
 
-// --- 1. DATA FETCHING ---
 const fetchInvoiceData = async (input) => {
   let branchData = {};
   let cargoData = {};
@@ -45,9 +40,6 @@ const fetchInvoiceData = async (input) => {
   let receiverData = {};
 
   try {
-    // ------------------------------------------
-    // STEP 1: FETCH CARGO (Single View)
-    // ------------------------------------------
     let cargoId = typeof input === 'object' ? input.id : input;
     console.log('[fetchInvoiceData] STEP 1: Fetching cargo...', { cargoId, inputType: typeof input });
     
@@ -68,9 +60,6 @@ const fetchInvoiceData = async (input) => {
     }
     console.log('[fetchInvoiceData] Cargo data extracted:', { id: cargoData.id, booking_no: cargoData.booking_no });
 
-    // ------------------------------------------
-// STEP 2: FETCH BRANCH
-    // ------------------------------------------
     const branchId = cargoData.branch_id || (cargoData.branch && cargoData.branch.id);
     console.log('[fetchInvoiceData] STEP 2: Fetching branch...', { branchId });
 
@@ -79,18 +68,11 @@ const fetchInvoiceData = async (input) => {
             const branchRes = await getBranchDetails(branchId);
             branchData = branchRes.data.branch || branchRes.data.data || {};
         } catch (e) {
-            // Silently ignore branch fetch errors
         }
     }
 
-    // ------------------------------------------
-    // STEP 3: FETCH PARTIES & NORMALIZE FIELDS
-    // ------------------------------------------
     const normalizeParty = (p) => {
       if (!p) return {};
-      // Ensure we extract all specific location fields for the layout
-      // country / state / district may be relation objects ({ id, name }); printing
-      // them directly produced "[object Object]" on the bill. All values escaped.
       return {
         name: esc(p.name),
         address: esc(p.address),
@@ -106,7 +88,6 @@ const fetchInvoiceData = async (input) => {
       };
     };
 
-    // A. Sender
     console.log('[fetchInvoiceData] STEP 3A: Fetching sender...', { sender_id: cargoData.sender_id });
     if (cargoData.sender_id) {
       try {
@@ -123,7 +104,6 @@ const fetchInvoiceData = async (input) => {
        console.log('[fetchInvoiceData] Using inline sender data:', { name: senderData.name });
     }
 
-    // B. Receiver
     console.log('[fetchInvoiceData] STEP 3B: Fetching receiver...', { receiver_id: cargoData.receiver_id });
     if (cargoData.receiver_id) {
       try {
@@ -140,11 +120,7 @@ const fetchInvoiceData = async (input) => {
       console.log('[fetchInvoiceData] Using inline receiver data:', { name: receiverData.name });
     }
 
-    // ------------------------------------------
-    // STEP 4: ASSEMBLE DATA
-    // ------------------------------------------
     console.log('[fetchInvoiceData] STEP 4: Assembling data...');
-    // Parse box weights - handle array or object format (MUST be before boxes mapping)
     let boxWeightsData = {};
     if (Array.isArray(cargoData.box_weight)) {
       cargoData.box_weight.forEach((weight, idx) => {
@@ -154,7 +130,6 @@ const fetchInvoiceData = async (input) => {
       boxWeightsData = cargoData.box_weight;
     }
     
-    // Extract raw boxes from cargoData
     const rawBoxes = cargoData.boxes || cargoData.box || [];
     console.log('[fetchInvoiceData] rawBoxes:', { type: typeof rawBoxes, isArray: Array.isArray(rawBoxes), length: Array.isArray(rawBoxes) ? rawBoxes.length : 'N/A', rawBoxes });
     
@@ -163,7 +138,6 @@ const fetchInvoiceData = async (input) => {
         console.log('[fetchInvoiceData] Using boxes from cargoData');
         boxes = rawBoxes;
     } else {
-        // Reconstruct boxes from items if boxes not available
         console.log('[fetchInvoiceData] Reconstructing boxes from items...');
         const rawItems = Array.isArray(cargoData.items) ? cargoData.items : [];
         console.log('[fetchInvoiceData] Items found:', { count: rawItems.length });
@@ -187,7 +161,6 @@ const fetchInvoiceData = async (input) => {
         console.log('[fetchInvoiceData] Boxes reconstructed:', { count: boxes.length });
     }
 
-    // Fallback parsing for old formats
     console.log('[fetchInvoiceData] Checking for old formats...');
     if (typeof rawBoxes === 'string') {
         console.log('[fetchInvoiceData] Parsing string format boxes...');
@@ -197,7 +170,6 @@ const fetchInvoiceData = async (input) => {
             else if (typeof parsed === 'object' && parsed !== null) boxes = Object.values(parsed);
         } catch (e) {
             console.warn('[fetchInvoiceData] Failed to parse string boxes:', e.message);
-            // Keep reconstructed boxes
         }
     } else if (typeof rawBoxes === 'object' && rawBoxes !== null && !Array.isArray(rawBoxes)) {
         console.log('[fetchInvoiceData] Converting object format boxes...');
@@ -208,7 +180,6 @@ const fetchInvoiceData = async (input) => {
 
     boxes = boxes.map((box, index) => {
       const boxNum = (index + 1).toString();
-      // Use manual box weight from box_weight data, only calculate from items if no manual weight
       const manualWeight = boxWeightsData[boxNum];
       const itemsArray = Array.isArray(box.items) ? box.items : (
           typeof box.items === 'object' && box.items !== null ? Object.values(box.items) : []
@@ -223,7 +194,6 @@ const fetchInvoiceData = async (input) => {
       };
     });
 
-    // Recalculate total_weight from actual box weights (manual entries)
     const calculatedTotalWeight = boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0);
     console.log('[fetchInvoiceData] Calculated total weight:', { calculatedTotalWeight });
     
@@ -231,7 +201,6 @@ const fetchInvoiceData = async (input) => {
       ...cargoData,
       sender: senderData,
       receiver: receiverData,
-      // Normalize commonly used display fields
       payment_method_name: esc(cargoData.payment_method_name || labelOf(cargoData.payment_method) || labelOf(cargoData.payment)),
       shipment_method_name: esc(cargoData.shipping_method_name || labelOf(cargoData.shipping_method) || labelOf(cargoData.shipment_method) || cargoData.service_name || cargoData.service_type || labelOf(cargoData.delivery_type)),
       lrl_tracking_code: esc(cargoData.lrl_tracking_code || cargoData.tracking_code || cargoData.tracking || ''),
@@ -265,7 +234,6 @@ const fetchInvoiceData = async (input) => {
   }
 };
 
-// --- 2. HTML GENERATOR ---
 const createInvoiceHTML = (data) => {
   const safeBoxes = Array.isArray(data.boxes) ? data.boxes : [];
 
@@ -279,7 +247,7 @@ const createInvoiceHTML = (data) => {
   const shipmentMethod = data.shipment_method_name || data.shipment_method || data.shipping_method || data.service_name || data.service_type || '';
 
   const structuredItems = [];
-  let itemCounter = 0; // item serial numbers must not count the box header rows
+  let itemCounter = 0;
   safeBoxes.forEach((box, index) => {
     const boxLabel = `Box ${index + 1}`;
     const boxWeight = parseFloat(box.weight || 0).toFixed(3);
@@ -348,7 +316,7 @@ const createInvoiceHTML = (data) => {
           
           body { 
             font-family: 'Helvetica', sans-serif; 
-            font-size: 11px; /* Increased base font size */
+            font-size: 11px;
             color: #000; 
             margin: 0; 
             padding: 0; 
@@ -367,7 +335,7 @@ const createInvoiceHTML = (data) => {
             flex-direction: column;
           }
           
-          /* HEADER */
+
           .header-grid { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 5px; height: 110px; }
           .header-left { width: 35%; }
           .header-center { width: 30%; text-align: center; }
@@ -381,7 +349,7 @@ const createInvoiceHTML = (data) => {
           .branch-contact { font-size: 14px; font-weight: 600; color: #333; margin-top: 2px; }
           .branch-address { font-size: 14px; font-weight: 700; color: var(--primary-color); text-transform: uppercase; margin-top: 4px; line-height: 1.2; }
 
-          /* INFO BAR */
+
           .info-bar { display: flex; background-color: var(--secondary-color); color: white; padding: 4px 8px; border-radius: 4px; margin-bottom: 10px; align-items: center; height: 38px; }
           .info-col { flex: 1; }
           .info-label { font-size: 11px; font-weight: 600; }
@@ -390,7 +358,7 @@ const createInvoiceHTML = (data) => {
           .info-track { text-align: right; }
           .track-pill { background-color: #000; color: #fff; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; margin-left: 5px; }
 
-          /* MAIN GRID */
+
           .main-grid { display: flex; gap: 10px; margin-bottom: 10px; }
           .col-party { flex: 2; border: 1px solid #e2e8f0; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; }
           .col-summary { flex: 1; display: flex; flex-direction: column; }
@@ -399,28 +367,28 @@ const createInvoiceHTML = (data) => {
           .party-content { padding: 6px; font-size: 10px; line-height: 1.4; flex: 1; }
           .party-row { display: flex; margin-bottom: 2px; }
           
-          /* Specific Label Widths for alignment */
+
           .p-label { width: 55px; font-weight: 700; color: #4b5563; flex-shrink: 0; text-transform: uppercase; }
           .p-val { font-weight: 700; color: #111827; flex: 1; word-break: break-word; text-transform: uppercase; }
 
-          /* New Grid Style for Receiver */
+
           .grid-row { display: flex; width: 100%; margin-bottom: 2px; }
           .grid-col { flex: 1; display: flex; }
           .grid-label { width: 55px; font-weight: 700; color: #4b5563; flex-shrink: 0; text-transform: uppercase; }
           .grid-val { font-weight: 700; color: #111827; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: uppercase; }
 
-          /* BOX TABLE */
+
           .box-wrapper { overflow: hidden; }
           .box-table { width: 100%; border-collapse: collapse; font-size: 9px; }
           .box-table th { background-color: #f1f5f9; border-bottom: 1px solid #cbd5e1; padding: 3px; font-weight: 700; }
           .box-table td { border-bottom: 1px solid #cbd5e1; padding: 3px; text-align: center; border-right: 1px solid #eee; }
 
-          /* ITEMS HEADER */
+
           .cargo-heading-row { display: flex; justify-content: space-between; margin-bottom: 5px; align-items: center; }
           .cargo-badge { background-color: var(--secondary-color); color: white; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; }
           .weight-badge { font-size: 11px; font-weight: 700; border: 1px solid #000; padding: 2px 8px; border-radius: 4px; }
 
-          /* ITEMS TABLE */
+
           .items-container { display: flex; gap: 10px; flex: 1; }
           .items-col { flex: 1; display: flex; flex-direction: column; }
           .items-table { width: 100%; border-collapse: collapse; font-size: 10px; table-layout: fixed; }
@@ -433,7 +401,7 @@ const createInvoiceHTML = (data) => {
           .col-w { width: 48px; text-align: center; }
           .box-header-row td { background-color: #f1f5f9; font-weight: 700; text-align: left; padding-left: 8px !important; font-size: 10px; }
 
-          /* FOOTER */
+
           .total-row td { font-weight: 700; text-align: right; background-color: #fff; border-top: 1px solid #000; height: 20px; padding: 3px 5px; }
           .total-label { display: flex; justify-content: space-between; padding: 0 4px; font-size: 10px; }
           
@@ -610,9 +578,7 @@ const createInvoiceHTML = (data) => {
   `;
 };
 
-// --- 3. PUBLIC METHODS ---
 
-// Flag to prevent multiple simultaneous sharing operations
 let isSharing = false;
 
 export const printInvoice = async (idOrData) => {
@@ -632,26 +598,21 @@ export const printInvoice = async (idOrData) => {
     const html = createInvoiceHTML(data);
     console.log('[Invoice] HTML created successfully');
     
-    // 1. Generate PDF
     console.log('[Invoice] Generating PDF from HTML...');
     const { uri } = await Print.printToFileAsync({ html });
     console.log('[Invoice] PDF generated at:', uri);
     
-    // 2. Prepare Filename
     const bookingNo = String(data.booking_no || data.invoice_no || `Invoice-${data.id}`);
     const safeFilename = bookingNo.replace(/[^a-zA-Z0-9-_]/g, '_');
     const newUri = `${FileSystem.documentDirectory}${safeFilename}.pdf`;
     console.log('[Invoice] Target PDF path:', newUri);
 
-    // 3. Rename with legacy fallback
     try {
         console.log('[Invoice] Moving PDF file...');
-        // Re-generating the same bill: remove the previous file or the move fails
         await FileSystem.deleteAsync(newUri, { idempotent: true });
         await FileSystem.moveAsync({ from: uri, to: newUri });
         console.log('[Invoice] PDF file moved successfully');
     } catch (e) {
-        // Fallback to sharing original if move fails
         console.warn('[Invoice] Failed to move file, falling back to original URI:', e.message);
         try {
           console.log('[Invoice] Sharing PDF from original URI...');
@@ -663,12 +624,11 @@ export const printInvoice = async (idOrData) => {
           console.log('[Invoice] PDF shared successfully (fallback)');
         } catch (shareError) {
           console.error('[Invoice] Share fallback failed:', shareError);
-          throw shareError; // Re-throw to be caught by outer catch
+          throw shareError;
         }
         return;
     }
 
-    // 4. Share Renamed File
     try {
       console.log('[Invoice] Sharing renamed PDF file...');
       await Sharing.shareAsync(newUri, { 
@@ -679,7 +639,7 @@ export const printInvoice = async (idOrData) => {
       console.log('[Invoice] PDF shared successfully');
     } catch (shareError) {
       console.error('[Invoice] PDF sharing failed:', shareError);
-      throw shareError; // Re-throw to be caught by outer catch
+      throw shareError;
     }
 
   } catch (error) {
@@ -688,7 +648,6 @@ export const printInvoice = async (idOrData) => {
       code: error?.code,
       status: error?.response?.status,
     });
-    // Previously swallowed: the user tapped "Generate Bill" and nothing happened.
     Alert.alert('Could not generate bill', getApiErrorMessage(error, 'Please try again.'));
   } finally {
     isSharing = false;

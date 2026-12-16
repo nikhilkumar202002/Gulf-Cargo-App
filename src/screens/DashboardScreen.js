@@ -44,7 +44,6 @@ export default function DashboardScreen({ navigation }) {
         const token = await AsyncStorage.getItem('userToken');
         if (!token) return;
 
-        // 1. Fetch profile first: it decides permissions and the branch filter.
         const profileRes = await getProfile();
         const user = profileRes.data?.user || profileRes.data?.data || null;
         if (user) setUserFromApi(user);
@@ -52,7 +51,6 @@ export default function DashboardScreen({ navigation }) {
         const branchId = user?.branch_id || user?.branch?.id;
         const { isSuperAdmin } = getPermissions(normalizeUser(user));
 
-        // 2. Stats: allSettled so one failing endpoint does not blank the screen
         const results = await Promise.allSettled([
             getShipmentCounts(), 
             getSenderCount(),    
@@ -85,8 +83,6 @@ export default function DashboardScreen({ navigation }) {
         setRecentCargos(Array.isArray(list) ? list.slice(0, 5) : []);
         hasLoadedRef.current = true;
     } catch (err) {
-        // Never show invented numbers: the old code filled the screen with fake
-        // "demo" cargos and totals here, which looked like real business data.
         setError(getApiErrorMessage(err, 'Could not load the dashboard.'));
     } finally {
         setLoading(false);
@@ -94,14 +90,12 @@ export default function DashboardScreen({ navigation }) {
     }
   }, [setUserFromApi]);
 
-  // Refresh every time the tab is shown (skeleton only on the very first load).
   useFocusEffect(
     useCallback(() => {
       fetchDashboardData();
     }, [fetchDashboardData])
   );
 
-  // Full-screen Loader for initial load (Optimized for iOS)
   if (loading && !refreshing && !hasLoadedRef.current) {
     return (
       <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
@@ -113,8 +107,6 @@ export default function DashboardScreen({ navigation }) {
 
   const { isSuperAdmin } = getPermissions(userData);
 
-  // Staff / In-transit / Clearance tiles were hard-coded (17 / 40 / 1) and have been
-  // removed until the API provides those numbers.
   const allWidgets = [
     { id: 'shipments', label: 'SHIPMENTS', value: stats.shipments, icon: 'truck-delivery', color: '#4F46E5' },
     { id: 'consignees', label: 'CONSIGNEES', value: stats.consignees, icon: 'account-arrow-right', color: '#10B981' },
@@ -157,7 +149,6 @@ export default function DashboardScreen({ navigation }) {
           </TouchableOpacity>
         ) : null}
 
-        {/* Stats Grid */}
         <View style={styles.statsGrid}>
             {displayedWidgets.map((widget) => (
                 <View key={widget.id} style={[styles.statCard, { width: `${100 / numColumns - 2}%` }]}>
@@ -172,7 +163,6 @@ export default function DashboardScreen({ navigation }) {
             ))}
         </View>
 
-        {/* Quick Actions */}
         <View style={styles.section}>
             <Text style={styles.sectionTitle}>Quick Actions</Text>
             <View style={styles.actionRow}>
@@ -201,7 +191,6 @@ export default function DashboardScreen({ navigation }) {
             </View>
         </View>
 
-        {/* Recent Cargos */}
         <View style={styles.section}>
             <View style={styles.activityHeader}>
                 <Text style={styles.recentTitle}>Recent Cargos</Text>

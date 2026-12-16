@@ -17,8 +17,6 @@ const EMPTY_USER = {
   branchName: '',
 };
 
-// Every screen reads the user through this one flat shape, whatever the API returned
-// (/login, /profile or /profile/update may nest it as data.user or data.data).
 export const normalizeUser = (raw) => {
   const user = raw?.user || raw?.data || raw || {};
   const role = user.role ?? null;
@@ -41,7 +39,6 @@ export const normalizeUser = (raw) => {
   };
 };
 
-// Permission rules in one place (they were copy-pasted into three screens).
 export const getPermissions = (userData) => {
   const roleName = String(userData?.role_name || userData?.role?.name || userData?.role || '')
     .toLowerCase()
@@ -78,7 +75,6 @@ export const UserProvider = ({ children }) => {
     try {
       await AsyncStorage.multiRemove(SESSION_KEYS);
     } catch (e) {
-      // Storage failure must never block a logout.
     }
     setUserData(EMPTY_USER);
   }, []);

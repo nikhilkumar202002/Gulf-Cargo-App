@@ -38,12 +38,12 @@ export default StyleSheet.create({
     borderWidth: 1,
     borderColor: '#ccc',
     borderRadius: 8,
-    paddingHorizontal: 12, // Padding on sides only, let Input handle vertical
+    paddingHorizontal: 12,
     marginBottom: 16,
   },
   passwordInput: {
-    flex: 1, // Takes up remaining space
-    paddingVertical: 12, // Match the padding of the regular input
+    flex: 1,
+    paddingVertical: 12,
   },
   button: {
     backgroundColor: colors.primary,
@@ -58,13 +58,12 @@ export default StyleSheet.create({
     fontFamily: 'InstrumentSans-Regular'
   },
 
-//   DASHOARD STYLES
 dashboardContainer: {
   flex: 1,
   backgroundColor: '#f7f7f7ff'
 },
 statsContainer: {
-    flexDirection: 'row', // Aligns cards side-by-side
+    flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     backgroundColor: '#f5f5f5ff',
@@ -74,11 +73,11 @@ statsContainer: {
   },
   statCard: {
     backgroundColor: '#fff',
-    width: '48%', // Takes up roughly half the screen
+    width: '48%',
     height: 75,
     borderRadius: 12,
     padding: 15,
-    flexDirection: 'row', // Icon left, text right
+    flexDirection: 'row',
     alignItems: 'center',
   },
   iconBox: {

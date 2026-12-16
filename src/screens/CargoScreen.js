@@ -13,7 +13,6 @@ import { computeCharges, sumBoxWeights, toNumber } from '../utils/cargoCharges';
 import { formatLocalDate } from '../utils/format';
 import { getApiErrorMessage } from '../utils/apiError';
 
-// --- IMPORT STEPS ---
 import Step1Collection from './cargo_wizard/steps/Step1Collection';
 import Step2Parties from './cargo_wizard/steps/Step2Parties';
 import Step3Shipment from './cargo_wizard/steps/Step3Shipment';
@@ -64,8 +63,6 @@ export default function CargoScreen() {
     quantity_additional_packing_charge: 0, unit_rate_additional_packing_charge: 0, amount_additional_packing_charge: 0,
     quantity_insurance: 0, unit_rate_insurance: 0, amount_insurance: 0,
     quantity_awb_fee: 1, unit_rate_awb_fee: 0, amount_awb_fee: 0,
-    // VAT row uses the API's *_vat_amount columns everywhere (Charges step, Review,
-    // submit and edit), so what the user sees is exactly what is saved.
     quantity_vat_amount: 1, unit_rate_vat_amount: 0, amount_vat_amount: 0,
     quantity_volume_weight: 0, unit_rate_volume_weight: 0, amount_volume_weight: 0,
     quantity_discount: 0, unit_rate_discount: 0, amount_discount: 0,
@@ -83,19 +80,15 @@ export default function CargoScreen() {
       const nextInvoiceNumber = await getNextInvoiceNumber(bId);
       setFormData(prev => ({ ...prev, booking_no: nextInvoiceNumber || prev.booking_no }));
     } catch (error) {
-      // Leave the number empty; the server can still assign one.
     } finally {
       setInvoiceLoading(false);
     }
   }, []);
 
-  // Keep branch / user in sync when the profile loads, WITHOUT wiping the form.
   useEffect(() => {
     setFormData(prev => ({ ...prev, branch_id: branchId, branch_name: branchName, name_id: userId }));
   }, [branchId, branchName, userId]);
 
-  // On focus only refresh the suggested invoice number (others may have created bills).
-  // The old code reset the whole form here, so switching tabs mid-bill lost everything.
   useFocusEffect(
     useCallback(() => {
       loadNextInvoiceNumber(branchId);
@@ -120,7 +113,7 @@ export default function CargoScreen() {
       ...formData,
       ...charges,
       booking_no: formData.booking_no,
-      date: formatLocalDate(formData.date) || formatLocalDate(new Date()), // YYYY-MM-DD, local
+      date: formatLocalDate(formData.date) || formatLocalDate(new Date()),
       sender_id: formData.sender?.id || formData.sender_id,
       receiver_id: formData.receiver?.id || formData.receiver_id,
       collected_by_id: formData.collected_by?.id || formData.collected_by_id,
@@ -217,7 +210,6 @@ export default function CargoScreen() {
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         
-        {/* Global Progress Card matching UI exactly */}
         <View style={styles.topCardContainer}>
           <View style={styles.progressCard}>
             <View style={styles.invoiceRow}>
@@ -251,7 +243,6 @@ export default function CargoScreen() {
         >
           {renderStep()}
 
-          {/* Footer aligned after step content */}
           <View style={styles.footer}>
           {currentStep > 1 && (
             <TouchableOpacity 
@@ -310,6 +301,6 @@ const styles = StyleSheet.create({
   btn: { height: 50, borderRadius: 8, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 8 },
   backBtn: { flex: 0.3, backgroundColor: '#fff', borderWidth: 1, borderColor: '#D1D5DB', marginRight: 10 },
   backBtnText: { color: '#374151', fontSize: 16, fontWeight: '500', fontFamily: 'InstrumentSans-Regular' },
-  nextBtn: { flex: 0.7, backgroundColor: '#34339A' }, // Deep Indigo from UI
+  nextBtn: { flex: 0.7, backgroundColor: '#34339A' },
   nextBtnText: { color: '#fff', fontSize: 16, fontWeight: '500', fontFamily: 'InstrumentSans-Regular' }
 });

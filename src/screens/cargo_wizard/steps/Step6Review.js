@@ -6,41 +6,34 @@ import colors from '../../../styles/colors';
 
 export default function Step6Review({ data }) {
   
-  // --- HELPERS ---
   const formatDate = (date) => {
     if (!date) return '';
-    return new Date(date).toLocaleDateString('en-GB'); // DD/MM/YYYY format
+    return new Date(date).toLocaleDateString('en-GB');
   };
 
   const formatCurrency = (amount) => {
     return parseFloat(amount || 0).toFixed(2);
   };
 
-  // Financial Calculations
-  // Same maths as the Charges step and the submit payload
   const charges = computeCharges({ ...data, quantity_total_weight: sumBoxWeights(data.boxes) });
   const subtotalValue = parseFloat(charges.total_cost);
   const billChargesValue = parseFloat(charges.bill_charges);
   
-  // Additional calculations for API fields
   const totalCost = subtotalValue;
   const billCharges = billChargesValue;
   const vatCost = parseFloat(charges.vat_cost);
   const discountAmount = parseFloat(charges.amount_discount);
   const netTotal = parseFloat(charges.net_total);
   
-  // Flatten Items for display
   const allItems = data.boxes ? data.boxes.flatMap((box, boxIndex) => 
     box.items.map((item, itemIndex) => ({
       ...item,
       boxNumber: boxIndex + 1,
-      // Global index if needed, or per-box index. UI shows "Sl No. 01, 02" likely global
-      globalIndex: 0 // Will be set in map
+      globalIndex: 0
     }))
   ).map((item, index) => ({...item, globalIndex: index + 1})) : [];
 
 
-  // --- RENDER COMPONENTS ---
   
   const InfoRow = ({ label, value, isBold = false, isRed = false, suffix = '' }) => (
     <View style={styles.row}>
@@ -98,7 +91,6 @@ export default function Step6Review({ data }) {
 
       <View style={styles.card}>
         
-        {/* --- BASIC INFO --- */}
         <SectionHeader title="Basic Info" />
         <View style={styles.sectionContent}>
             <InfoRow label="Branch" value={data.branch_name || 'GULF CARGO KSA RIYADH'} isBold />
@@ -108,10 +100,8 @@ export default function Step6Review({ data }) {
         </View>
         <Divider />
 
-        {/* --- PARTIES --- */}
         <SectionHeader title="Parties" />
         
-        {/* SHIPPER */}
         <View style={styles.partyContainer}>
             <SubHeader title="SHIPPER" />
             <InfoRow label="Name" value={data.sender?.name} isBold />
@@ -123,7 +113,6 @@ export default function Step6Review({ data }) {
             <InfoRow label="Payment" value={data.payment_method_name} isBold />
         </View>
 
-        {/* CONSIGNEE */}
         <View style={styles.partyContainer}>
             <SubHeader title="CONSIGNEE" />
             <InfoRow label="Name" value={data.receiver?.name} isBold />
@@ -134,7 +123,6 @@ export default function Step6Review({ data }) {
             <InfoRow label="State" value={data.receiver?.state_name || data.receiver?.state} isBold />
             <InfoRow label="District" value={data.receiver?.district_name || data.receiver?.district} isBold />
             <InfoRow label="City" value={data.receiver?.city} isBold />
-            {/* Combine phones if available */}
             <InfoRow 
                 label="Tel No." 
                 value={`${data.receiver?.phone || ''} ${data.receiver?.whatsapp_number ? '/ ' + data.receiver?.whatsapp_number : ''}`} 
@@ -143,7 +131,6 @@ export default function Step6Review({ data }) {
         </View>
         <Divider />
 
-        {/* --- CARGO ITEMS --- */}
         <SectionHeader title="Cargo Items" />
         <View style={styles.itemsList}>
             {allItems.map((item, index) => (
@@ -183,7 +170,6 @@ export default function Step6Review({ data }) {
         </View>
         <Divider />
 
-        {/* --- FINANCIAL SUMMARY --- */}
         <SectionHeader title="Financial Summary" />
         <View style={styles.sectionContent}>
             <InfoRow label="Subtotal (Weight)" value={formatCurrency(totalCost)} suffix="SAR" isBold />
@@ -208,7 +194,7 @@ const styles = StyleSheet.create({
   pageTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111827', // Dark gray/black
+    color: '#111827',
     marginBottom: 12,
     marginTop: 8,
     fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
@@ -240,38 +226,36 @@ const styles = StyleSheet.create({
    
   },
   
-  // Headers
   sectionHeader: {
     fontSize: 13,
-    color: colors.primary, // Red
+    color: colors.primary,
     marginBottom: 12,
     fontWeight: '600',
   },
   subHeader: {
     fontSize: 13,
-    color: colors.primary, // Red
+    color: colors.primary,
     marginBottom: 12,
     marginTop: 10,
     fontWeight: '700',
     textTransform: 'uppercase'
   },
   
-  // Rows
   sectionContent: { marginBottom: 5 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 8,
-    alignItems: 'flex-start' // Handle multiline addresses
+    alignItems: 'flex-start'
   },
   label: {
     fontSize: 14,
-    color: '#9CA3AF', // Gray-400
+    color: '#9CA3AF',
     flex: 1,
   },
   value: {
     fontSize: 14,
-    color: '#111827', // Gray-900
+    color: '#111827',
     flex: 2,
     textAlign: 'right',
   },
@@ -284,14 +268,12 @@ const styles = StyleSheet.create({
   
   divider: {
     height: 1,
-    backgroundColor: '#F3F4F6', // Very light gray
+    backgroundColor: '#F3F4F6',
     marginVertical: 16,
   },
 
-  // Parties
   partyContainer: { marginBottom: 0 },
 
-  // Items
   itemsList: { marginBottom: 5 },
   itemCard: { marginBottom: 0 },
   itemHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
@@ -309,14 +291,11 @@ const styles = StyleSheet.create({
   
   itemDivider: { height: 1, backgroundColor: '#F3F4F6', marginVertical: 12 },
 
-  // Net Total
   netTotalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 15,
     paddingTop: 15,
-    // borderTopWidth: 1,
-    // borderTopColor: '#F3F4F6'
   },
   netTotalLabel: {
     fontSize: 16,

@@ -16,8 +16,6 @@ const mergeUnique = (prev, next) => {
   return [...prev, ...next.filter((p) => !seen.has(p.id))];
 };
 
-// Paginated party list (senders or receivers) with load-more and refresh.
-// `fetcher(page)` must return the axios response of GET /parties.
 export default function usePaginatedParties(fetcher) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -55,13 +53,12 @@ export default function usePaginatedParties(fetcher) {
     setLoadingMore(true);
     try {
       const res = await fetcher(nextPage);
-      if (requestId !== requestRef.current) return; // a refresh happened meanwhile
+      if (requestId !== requestRef.current) return;
       const { list, lastPage } = parsePage(res, nextPage);
       pageRef.current = nextPage;
       lastPageRef.current = lastPage;
       setItems((prev) => mergeUnique(prev, list));
     } catch (e) {
-      // keep what we have; the next scroll will retry
     } finally {
       busyRef.current = false;
       setLoadingMore(false);

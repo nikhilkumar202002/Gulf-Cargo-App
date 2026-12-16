@@ -24,7 +24,6 @@ export default function PartyDetailsScreen() {
     try {
       setError(null);
       const response = await getPartyDetails(id);
-      // Handle response.data.data (common Laravel pattern) or response.data
       setParty(response.data?.data || response.data);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not load customer details.'));
@@ -33,7 +32,6 @@ export default function PartyDetailsScreen() {
     }
   }, [id]);
 
-  // Reload on focus so changes made in Edit Sender/Receiver show on return
   useFocusEffect(
     useCallback(() => {
       fetchDetails();
@@ -60,7 +58,6 @@ export default function PartyDetailsScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <View style={styles.container}>
         
-        {/* --- CUSTOM HEADER --- */}
         <View style={styles.navHeader}>
           <TouchableOpacity onPress={handleBack} style={styles.backButton}>
             <MaterialCommunityIcons name="arrow-left" size={28} color="#333" />
@@ -69,7 +66,6 @@ export default function PartyDetailsScreen() {
           <View style={{width: 28}} />
         </View>
 
-        {/* --- CONTENT --- */}
         {loading ? (
           <SkeletonLoader variant="details" count={3} />
         ) : !party ? (
@@ -84,7 +80,6 @@ export default function PartyDetailsScreen() {
         ) : (
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             
-            {/* PROFILE CARD */}
             <View style={styles.headerCard}>
               <View style={styles.avatar}>
                 <Text style={styles.avatarText}>
@@ -94,16 +89,13 @@ export default function PartyDetailsScreen() {
               <Text style={styles.name}>{party.name}</Text>
               <Text style={[
                   styles.type, 
-                  // Visual cue: Blue for Sender, Green for Receiver
                   { backgroundColor: party.customer_type_id == 1 ? '#e3f2fd' : '#e8f5e9',
                     color: party.customer_type_id == 1 ? '#1976d2' : '#2e7d32' }
               ]}>
-                {/* FIX: Use loose equality (==) to handle string "1" vs number 1 */}
                 {party.customer_type_id == 1 ? 'Sender' : 'Receiver'}
               </Text>
             </View>
 
-            {/* CONTACT INFO */}
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Contact Info</Text>
               <DetailRow icon="email" label="Email" value={party.email} />
@@ -111,14 +103,12 @@ export default function PartyDetailsScreen() {
               <DetailRow icon="phone" label="Contact Number" value={party.contact_number} />
             </View>
 
-            {/* ADDRESS DETAILS */}
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Address Details</Text>
               
               <DetailRow 
                 icon="flag" 
                 label="Country" 
-                // Fix: Check object first, then flat field
                 value={labelOf(party.country) || party.country_name} 
               />
               
@@ -131,7 +121,6 @@ export default function PartyDetailsScreen() {
               <DetailRow 
                 icon="map-marker" 
                 label="District" 
-                // Fix: Check object first, then flat field
                 value={labelOf(party.district) || party.district_name} 
               />
               
@@ -139,14 +128,12 @@ export default function PartyDetailsScreen() {
               <DetailRow icon="mailbox" label="Postal Code" value={party.postal_code} />
             </View>
 
-            {/* IDENTIFICATION */}
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Identification</Text>
               
               <DetailRow 
                 icon="card-account-details" 
                 label="ID Type" 
-                // Fix: Your API likely uses 'document_name', not 'name' for doc types
                 value={
                     party.document_type?.document_name || 
                     party.document_type?.name || 
@@ -181,7 +168,6 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f7fa' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   
-  // Navigation Header
   navHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff',
@@ -192,7 +178,6 @@ const styles = StyleSheet.create({
 
   scrollContent: { paddingTop: 10 },
   
-  // Header Card
   headerCard: { 
     backgroundColor: '#fff', alignItems: 'center', padding: 20, marginBottom: 15,
     borderBottomWidth: 1, borderColor: '#eee'
@@ -208,21 +193,18 @@ const styles = StyleSheet.create({
     borderRadius: 12, overflow: 'hidden', fontWeight: '600', fontFamily: 'InstrumentSans-Regular'
   },
   
-  // Section Styles
   section: { 
     backgroundColor: '#fff', padding: 16, marginBottom: 15, marginHorizontal: 16, 
     borderRadius: 12, elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: {width:0, height:1}
   },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#333', marginBottom: 15, borderBottomWidth: 1, borderBottomColor: '#eee', paddingBottom: 8, fontFamily: 'InstrumentSans-Regular' },
   
-  // Row Styles
   row: { flexDirection: 'row', marginBottom: 16 },
   iconBox: { width: 40, alignItems: 'center', paddingTop: 2 },
   detailContent: { flex: 1 },
   label: { fontSize: 12, color: '#888', marginBottom: 2, fontFamily: 'InstrumentSans-Regular' },
   value: { fontSize: 15, color: '#333', fontWeight: '500', fontFamily: 'InstrumentSans-Regular' },
   
-  // Doc Image
   docContainer: { marginTop: 10 },
   docImage: { width: '100%', height: 200, borderRadius: 8, marginTop: 8, backgroundColor: '#eee' }
 });

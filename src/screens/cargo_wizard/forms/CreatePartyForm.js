@@ -15,14 +15,12 @@ import colors from '../../../styles/colors';
 import { getApiErrorMessage } from '../../../utils/apiError';
 
 export default function CreatePartyForm({ type, branchId, onCancel, onSuccess }) {
-  // --- MASTER DATA STATE ---
   const [phoneCodes, setPhoneCodes] = useState([]);
   const [countries, setCountries] = useState([]);
   const [states, setStates] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [docTypes, setDocTypes] = useState([]);
 
-  // --- FORM STATE ---
   const [creating, setCreating] = useState(false);
   const [modalType, setModalType] = useState(null); 
   const [loadingDistricts, setLoadingDistricts] = useState(false);
@@ -44,7 +42,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
   };
   const [form, setForm] = useState(initialForm);
 
-  // --- LOAD DATA ---
   useEffect(() => {
     loadMasterData();
     initializeForm();
@@ -94,11 +91,9 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
       setDocTypes(formattedDocs);
 
     } catch(e) {
-      // Silently handle load errors
     }
   };
 
-  // --- HANDLERS ---
 
   const handleCountrySelect = async (item) => {
     setForm(p => ({ 
@@ -125,7 +120,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
         const filteredStates = allStates.filter(s => s.country_id == item.id);
         setStates(filteredStates.length > 0 ? filteredStates : []);
     } catch(e) {
-        // Silently handle state fetch errors
     }
   };
 
@@ -144,7 +138,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
         const res = await getDistrictsByState(item.id);
         const allDistricts = safeExtractArray(res);
         
-        // Smart Filter: Try filtering, if empty use raw, if still empty use manual
         const filteredDistricts = allDistricts.filter(d => d.state_id == item.id);
         
         if (filteredDistricts.length > 0) {
@@ -218,9 +211,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
 
           let response;
           if (form.document_file) {
-              // Real multipart only when a file is attached. Content-Type is left for
-              // React Native to set (with the boundary); the old code forced a JSON body,
-              // which silently dropped the uploaded document.
               const formData = new FormData();
               Object.entries(fields).forEach(([key, value]) => formData.append(key, String(value ?? '')));
               formData.append('documents[]', {
@@ -237,7 +227,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
           if (response.data?.success !== false && created?.id) {
               onSuccess(created);
           } else if (response.data?.success) {
-              // Saved, but the API did not echo the record back: don't invite a duplicate.
               Alert.alert("Customer created", "Please select the new customer from the list.");
               onCancel();
           } else {
@@ -250,7 +239,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
       }
   };
 
-  // --- RENDER HELPERS ---
   const renderInput = (label, value, onChange, placeholder, props = {}) => (
     <View style={styles.inputContainer}>
         <Text style={styles.label}>{label}</Text>
@@ -309,10 +297,8 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
       </View>
   );
 
-  // --- RENDER CONTENT ---
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>New {type}</Text>
         <TouchableOpacity onPress={onCancel} style={styles.closeButton}>
@@ -322,7 +308,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
 
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           
-          {/* --- ADDRESS SECTION (Receiver Only) --- */}
           {type === 'receiver' && (
               <View style={styles.section}>
                   <Text style={styles.sectionHeader}>Address Details</Text>
@@ -358,7 +343,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
               </View>
           )}
 
-          {/* --- IDENTITY SECTION --- */}
           <View style={styles.section}>
                <Text style={styles.sectionHeader}>Identity & Contact</Text>
                {renderInput("Full Name *", form.name, t => setForm(p => ({...p, name: t})), "Enter full name")}
@@ -385,7 +369,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
           <View style={{height: 40}} /> 
       </ScrollView>
 
-      {/* Bottom Save Button */}
       <View style={styles.bottomContainer}>
         <TouchableOpacity 
           style={[styles.saveButton, creating && styles.disabledButton]} 
@@ -400,7 +383,6 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
         </TouchableOpacity>
       </View>
 
-      {/* MODALS */}
       <BottomSheetSelect visible={modalType === 'country'} title="Select Country" data={countries} onClose={() => setModalType(null)} onSelect={handleCountrySelect} />
       <BottomSheetSelect visible={modalType === 'state'} title="Select State" data={states} onClose={() => setModalType(null)} onSelect={handleStateSelect} />
       <BottomSheetSelect visible={modalType === 'district'} title="Select District" data={districts} onClose={() => setModalType(null)} onSelect={handleDistrictSelect} />

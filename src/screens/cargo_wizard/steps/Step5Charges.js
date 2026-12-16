@@ -8,14 +8,11 @@ export default function Step5Charges({ data, update }) {
 
   const chargeRows = CHARGE_ROWS;
 
-  // Derived values: box count, total weight (Total Weight row qty) and every amount,
-  // computed by the same function used on submit and in the edit screen.
   const boxes = data.boxes || [];
   const boxCount = boxes.length;
   const totalWeight = sumBoxWeights(boxes);
   const charges = computeCharges({ ...data, quantity_total_weight: totalWeight });
 
-  // Mirror the derived values into the form (Review + submit read them).
   useEffect(() => {
     const derived = {
       no_of_boxes: String(boxCount),
@@ -25,10 +22,8 @@ export default function Step5Charges({ data, update }) {
     Object.entries(derived).forEach(([key, value]) => {
       if (String(data[key] ?? '') !== String(value)) update(key, value);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boxCount, totalWeight, ...Object.values(charges)]);
 
-  // --- RENDER HELPERS ---
 
   const renderHeader = () => (
     <View style={styles.headerRow}>
@@ -46,10 +41,8 @@ export default function Step5Charges({ data, update }) {
 
     return (
       <View key={item.key} style={[styles.rowContainer, item.isDeduction && styles.deductionRow]}>
-        {/* Label */}
         <Text style={[styles.rowLabel, item.isDeduction && styles.deductionLabel]} numberOfLines={2}>{item.label}</Text>
 
-        {/* Quantity Input */}
         <View style={styles.colQty}>
             <TextInput 
                 style={[
@@ -68,7 +61,6 @@ export default function Step5Charges({ data, update }) {
             />
         </View>
 
-        {/* Unit Rate Input */}
         <View style={styles.colRate}>
              <TextInput 
                 style={[styles.input, focusedField === rateKey && styles.focusedInput]}
@@ -82,7 +74,6 @@ export default function Step5Charges({ data, update }) {
             />
         </View>
 
-        {/* Calculated Amount */}
         <View style={styles.colAmount}>
              <Text style={[styles.amountText, item.isDeduction && styles.deductionAmount]}>
                 {item.isDeduction && parseFloat(charges[amountKey]) > 0 ? '-' : ''}{charges[amountKey]}
@@ -107,7 +98,6 @@ export default function Step5Charges({ data, update }) {
         </View>
       </View>
 
-      {/* Main Table Card */}
       <View style={styles.card}>
         {renderHeader()}
         <View style={styles.divider} />
@@ -116,10 +106,8 @@ export default function Step5Charges({ data, update }) {
         </View>
       </View>
 
-      {/* Footer Summary Card */}
       <View style={styles.footerCard}>
         
-        {/* No of Boxes Row */}
         <View style={styles.footerRow}>
              <Text style={styles.footerLabel}>No. Of Boxes</Text>
              <View style={styles.boxCountContainer}>
@@ -127,7 +115,6 @@ export default function Step5Charges({ data, update }) {
              </View>
         </View>
 
-        {/* Total Amount Row */}
         <View style={[styles.footerRow, {marginTop: 15}]}>
              <Text style={styles.totalLabel}>Total Amount</Text>
              <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
@@ -166,7 +153,6 @@ const styles = StyleSheet.create({
   summaryValue: { fontSize: 15, color: '#111827', fontWeight: '700', marginTop: 2 },
   summaryDivider: { width: 1, backgroundColor: '#F3F4F6', marginHorizontal: 12 },
   
-  // Card
   card: {
     backgroundColor: '#fff',
     borderRadius: 12,
@@ -177,18 +163,15 @@ const styles = StyleSheet.create({
 
   },
   
-  // Header
   headerRow: { flexDirection: 'row', marginBottom: 12, alignItems: 'center' },
   headerText: { fontSize: 13, fontWeight: '600', color: '#111827' },
   divider: { height: 1, backgroundColor: '#F3F4F6', marginHorizontal: -16 },
 
-  // Columns Widths (Flex based)
-  colCharges: { flex: 2.5, paddingRight: 8 }, // Label takes most space
+  colCharges: { flex: 2.5, paddingRight: 8 },
   colQty: { width: 50, alignItems: 'center' },
   colRate: { width: 70, alignItems: 'center', marginLeft: 8 },
   colAmount: { width: 60, alignItems: 'flex-end', marginLeft: 4 },
 
-  // Rows
   rowContainer: { 
     flexDirection: 'row', 
     alignItems: 'center', 
@@ -209,7 +192,6 @@ const styles = StyleSheet.create({
   },
   deductionLabel: { color: '#991B1B', fontWeight: '600' },
   
-  // Inputs
   input: {
     width: '100%',
     height: 38,
@@ -224,7 +206,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6
   },
   readOnlyInput: {
-    backgroundColor: '#E5E7EB', // Matches the gray background in UI for Total Weight
+    backgroundColor: '#E5E7EB',
     color: '#111827',
     borderColor: '#E5E7EB'
   },
@@ -233,17 +215,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#FBFCFF',
   },
 
-  // Amount Text
   amountText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#EF4444', // Red color matching UI
+    color: '#EF4444',
   },
   deductionAmount: {
     color: '#991B1B',
   },
 
-  // Footer Card
   footerCard: {
     backgroundColor: '#fff',
     borderRadius: 12,
@@ -261,7 +241,6 @@ const styles = StyleSheet.create({
     fontWeight: '500'
   },
   
-  // Box Count Box
   boxCountContainer: {
     backgroundColor: '#E5E7EB',
     borderRadius: 6,
@@ -276,7 +255,6 @@ const styles = StyleSheet.create({
     color: '#111827'
   },
 
-  // Total Amount
   totalLabel: {
     fontSize: 16,
     fontWeight: '500',
@@ -285,11 +263,11 @@ const styles = StyleSheet.create({
   totalValue: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#EF4444' // Red
+    color: '#EF4444'
   },
   currency: {
     fontSize: 13,
-    color: '#9CA3AF', // Gray
+    color: '#9CA3AF',
     fontWeight: '500'
   }
 });

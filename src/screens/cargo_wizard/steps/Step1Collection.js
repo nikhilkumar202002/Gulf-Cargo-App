@@ -14,12 +14,10 @@ export default function Step1Collection({ data, update }) {
   const loadRoles = async () => {
     setLoading(true);
     try {
-      // Only collectors of the user's branch (the branch filter was never passed)
       const response = await getActiveCollectedBy(data.branch_id);
       const list = response?.data?.data || response?.data || [];
       setRolesList(Array.isArray(list) ? list : []);
     } catch (error) {
-      // Silently handle fetch errors
     } finally {
       setLoading(false);
     }

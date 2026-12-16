@@ -29,7 +29,6 @@ import { getApiErrorMessage } from '../utils/apiError';
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
 
-// ---------- pure helpers (no component state) ----------
 
 const normalizeName = (value) => String(value || '').replace(/\s+/g, '').toUpperCase();
 
@@ -40,9 +39,6 @@ const listFrom = (res) => {
   return [];
 };
 
-// A relation may arrive as an id, a numeric string, an object, or (wrongly for us) a
-// display name. Never let a name or an object become the id: the old code did
-// String(cargo.sender) which produced "[object Object]" -> NaN -> null sender on save.
 const relationId = (idField, relation) => {
   const fromObject = relation && typeof relation === 'object' ? relation : null;
   const fromPrimitive = relation != null && /^\d+$/.test(String(relation)) ? relation : null;
@@ -50,8 +46,6 @@ const relationId = (idField, relation) => {
   return id === '' ? '' : String(id);
 };
 
-// Lookup ids come from the API lists. The old code mapped names to hard-coded ids
-// ('IND SEA' -> '1', fallback '1'), which silently changed the method when ids differed.
 const resolveLookupId = (list, idField, rawValue) => {
   const direct = relationId(idField, rawValue);
   if (direct) return direct;
@@ -84,8 +78,6 @@ const parseBoxWeights = (raw) => {
 
 const hasValue = (v) => v !== undefined && v !== null && v !== '';
 
-// box_weight is what both this app and the web app save, so it wins over any
-// nested box.weight (which could be stale after a web edit).
 const parseBoxes = (cargo) => {
   const boxWeights = parseBoxWeights(cargo.box_weight);
   const weightFor = (boxNum, fallback) =>
@@ -110,8 +102,6 @@ const parseBoxes = (cargo) => {
   }
 
   if (Array.isArray(cargo.items) && cargo.items.length > 0) {
-    // Flat items: group them by box_number. The old code put every item into ONE
-    // box, so saving a multi-box bill from the app collapsed it into a single box.
     const groups = new Map();
     cargo.items.forEach((item) => {
       const boxNum = String(item.box_number || item.box_no || 1);
@@ -166,8 +156,6 @@ const buildForm = (cargo, lookups) => {
     special_remarks: String(cargo.special_remarks || ''),
     vat_percentage: cargo.vat_percentage,
   };
-  // Load EVERY charge row from the bill. unit_rate_total_weight used to be skipped,
-  // so the freight amount recalculated to 0 and saving wiped it from net_total.
   CHARGE_ROWS.forEach(({ key }) => {
     const qty = cargo[`quantity_${key}`];
     const rate = cargo[`unit_rate_${key}`];
@@ -175,9 +163,6 @@ const buildForm = (cargo, lookups) => {
     form[`unit_rate_${key}`] = hasValue(rate) ? String(toNumber(rate)) : '';
   });
 
-  // The API may return only totals (total_cost, bill_charges, vat_cost, net_total)
-  // with no per-row breakdown. Recomputing from empty rows would save net_total = 0,
-  // so seed the rows from the totals to reproduce them exactly.
   if (!hasChargeBreakdown(cargo)) {
     const weight = sumBoxWeights(parseBoxes(cargo)) || toNumber(cargo.total_weight);
     const totalCost = toNumber(cargo.total_cost);
@@ -218,7 +203,6 @@ export default function CargoEditScreen() {
   const [shippingMethods, setShippingMethods] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [deliveryTypes, setDeliveryTypes] = useState([]);
-  // Display names for the selected parties (they may not be on the first loaded page)
   const [partyNames, setPartyNames] = useState({ sender: '', receiver: '' });
 
   const senders = usePaginatedParties(getSenderParties);
@@ -226,7 +210,6 @@ export default function CargoEditScreen() {
 
   const chargeRows = CHARGE_ROWS;
 
-  // --- Derived totals (never stored, so they can't drift from the inputs) ---
   const totalWeight = useMemo(() => sumBoxWeights(boxes), [boxes]);
   const charges = useMemo(
     () => computeCharges({ ...formData, quantity_total_weight: totalWeight }),
@@ -276,7 +259,6 @@ export default function CargoEditScreen() {
     fetchCargoDetails();
     senders.refresh();
     receivers.refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, canEditCargo]);
 
   const setField = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
@@ -302,7 +284,6 @@ export default function CargoEditScreen() {
     return num.toFixed(2).replace(/\.?0+$/, '');
   };
 
-  // --- Box / item editing (immutable updates) ---
   const addBox = () => setBoxes((prev) => [...prev, { weight: '', items: [emptyItem()] }]);
 
   const removeBox = (index) => {
@@ -405,10 +386,8 @@ export default function CargoEditScreen() {
         if (!readOnlyQty) payload[`quantity_${key}`] = toNumber(formData[`quantity_${key}`]);
         payload[`unit_rate_${key}`] = toNumber(formData[`unit_rate_${key}`]);
       });
-      // amounts, total_cost, bill_charges, vat_cost (used by the printed bill), net_total
       Object.entries(charges).forEach(([key, value]) => { payload[key] = toNumber(value); });
 
-      // Never send null ids (e.g. an unknown delivery type) - that would clear the field.
       Object.keys(payload).forEach((key) => { if (payload[key] === null) delete payload[key]; });
 
       const response = await updateCargo(id, payload);
@@ -449,7 +428,6 @@ export default function CargoEditScreen() {
     </View>
   );
 
-  // --- CHARGES RENDER HELPERS ---
   const renderChargesHeader = () => (
     <View style={styles.chargesHeaderRow}>
       <Text style={[styles.chargesHeaderText, styles.colCharges]}>Charges</Text>
@@ -466,10 +444,8 @@ export default function CargoEditScreen() {
 
     return (
       <View key={item.key} style={styles.chargeRowContainer}>
-        {/* Label */}
         <Text style={styles.chargeRowLabel} numberOfLines={2}>{item.label}</Text>
 
-        {/* Quantity Input */}
         <View style={styles.colQty}>
             <TextInput 
                 style={[styles.chargeInput, item.readOnlyQty && styles.readOnlyChargeInput]}
@@ -482,7 +458,6 @@ export default function CargoEditScreen() {
             />
         </View>
 
-        {/* Unit Rate Input */}
         <View style={styles.colRate}>
              <TextInput 
                 style={styles.chargeInput}
@@ -494,7 +469,6 @@ export default function CargoEditScreen() {
             />
         </View>
 
-        {/* Calculated Amount */}
         <View style={styles.colAmount}>
              <Text style={styles.chargeAmountText}>
                 {item.isDeduction && toNumber(charges[amountKey]) > 0 ? '-' : ''}{formatNumericDisplay(charges[amountKey])}
@@ -515,7 +489,6 @@ export default function CargoEditScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <MaterialCommunityIcons name="arrow-left" size={24} color="#000" />
@@ -524,11 +497,9 @@ export default function CargoEditScreen() {
           <View style={{ width: 24 }} />
         </View>
 
-        {/* SHIPMENT DETAILS SECTION */}
         <View style={styles.section}>
           <SectionHeader title="Shipment Details" icon="truck-delivery" />
           
-          {/* Sender Dropdown */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Sender</Text>
             <TouchableOpacity
@@ -542,7 +513,6 @@ export default function CargoEditScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Receiver Dropdown */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Receiver</Text>
             <TouchableOpacity
@@ -556,7 +526,6 @@ export default function CargoEditScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Shipping Method Dropdown */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Shipping Method</Text>
             <TouchableOpacity
@@ -568,7 +537,6 @@ export default function CargoEditScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Payment Method Dropdown */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Payment Method</Text>
             <TouchableOpacity
@@ -580,7 +548,6 @@ export default function CargoEditScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Delivery Type Dropdown */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Delivery Type</Text>
             <TouchableOpacity
@@ -592,7 +559,6 @@ export default function CargoEditScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Date Input */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Date</Text>
             <TextInput
@@ -603,7 +569,6 @@ export default function CargoEditScreen() {
             />
           </View>
 
-          {/* Time Input */}
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Time</Text>
             <TextInput
@@ -617,8 +582,6 @@ export default function CargoEditScreen() {
           </View>
         </View>
 
-        {/* Sender / Receiver pickers: searchable and paginated (the old modal only
-            listed the first page in a non-scrolling view) */}
         <BottomSheetSelect
           visible={senderModalVisible}
           title="Select Sender"
@@ -644,7 +607,6 @@ export default function CargoEditScreen() {
           loadingMore={receivers.loadingMore}
         />
 
-        {/* Shipping Method Modal */}
         <Modal
           visible={shippingMethodModalVisible}
           transparent={true}
@@ -687,7 +649,6 @@ export default function CargoEditScreen() {
           </TouchableOpacity>
         </Modal>
 
-        {/* Payment Method Modal */}
         <Modal
           visible={paymentMethodModalVisible}
           transparent={true}
@@ -730,7 +691,6 @@ export default function CargoEditScreen() {
           </TouchableOpacity>
         </Modal>
 
-        {/* Delivery Type Modal */}
         <Modal
           visible={deliveryTypeModalVisible}
           transparent={true}
@@ -773,7 +733,6 @@ export default function CargoEditScreen() {
           </TouchableOpacity>
         </Modal>
 
-        {/* ITEMS SECTION */}
         <View style={styles.section}>
           <View style={styles.header}>
             <Text style={styles.title}>Boxes & Items</Text>
@@ -789,7 +748,6 @@ export default function CargoEditScreen() {
 
           {boxes.map((box, boxIndex) => (
             <View key={boxIndex} style={styles.boxCard}>
-              {/* Box Header */}
               <View style={styles.boxHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <View style={styles.boxIconContainer}>
@@ -806,7 +764,6 @@ export default function CargoEditScreen() {
 
               <View style={styles.divider} />
 
-              {/* Box Weight Input */}
               <View style={styles.weightRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Text style={styles.label}>Total Box Weight (KG)</Text>
@@ -821,11 +778,9 @@ export default function CargoEditScreen() {
                 />
               </View>
 
-              {/* Items List */}
               <View style={styles.itemsContainer}>
                 {box.items.map((item, itemIndex) => (
                   <View key={itemIndex} style={styles.itemRow}>
-                    {/* ITEM NAME */}
                     <View style={{ flex: 3, marginRight: 8 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
                         <Text style={styles.itemLabel}>Item Name</Text>
@@ -839,7 +794,6 @@ export default function CargoEditScreen() {
                       />
                     </View>
 
-                    {/* QTY */}
                     <View style={{ flex: 1, marginRight: 8 }}>
                       <Text style={styles.itemLabel}>Qty</Text>
                       <TextInput
@@ -851,7 +805,6 @@ export default function CargoEditScreen() {
                       />
                     </View>
 
-                    {/* WEIGHT (KG) */}
                     <View style={{ flex: 1.2 }}>
                       <Text style={styles.itemLabel}>KG</Text>
                       <TextInput
@@ -863,7 +816,6 @@ export default function CargoEditScreen() {
                       />
                     </View>
 
-                    {/* Remove Item Button (Small X) */}
                     {box.items.length > 1 && (
                       <TouchableOpacity onPress={() => removeItem(boxIndex, itemIndex)} style={styles.deleteItemBtn}>
                         <MaterialCommunityIcons name="close" size={16} color="#999" />
@@ -888,7 +840,6 @@ export default function CargoEditScreen() {
           )}
         </View>
 
-        {/* CHARGES & FEES SECTION */}
         <View style={styles.section}>
           <SectionHeader title="Charges & Fees" icon="calculator" />
           {cargo && !hasChargeBreakdown(cargo) ? (
@@ -897,7 +848,6 @@ export default function CargoEditScreen() {
             </Text>
           ) : null}
           
-          {/* Main Charges Table */}
           <View style={styles.chargesCard}>
             {renderChargesHeader()}
             <View style={styles.chargesDivider} />
@@ -906,10 +856,8 @@ export default function CargoEditScreen() {
             </View>
           </View>
 
-          {/* Footer Summary */}
           <View style={styles.chargesFooterCard}>
             
-            {/* No of Boxes Row */}
             <View style={styles.chargesFooterRow}>
                  <Text style={styles.chargesFooterLabel}>No. Of Boxes</Text>
                  <View style={styles.boxCountContainer}>
@@ -917,7 +865,6 @@ export default function CargoEditScreen() {
                  </View>
             </View>
 
-            {/* Total Amount Row */}
             <View style={[styles.chargesFooterRow, {marginTop: 15}]}>
                  <Text style={styles.totalLabel}>Total Amount</Text>
                  <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
@@ -928,7 +875,6 @@ export default function CargoEditScreen() {
           </View>
         </View>
 
-        {/* FINANCIAL DETAILS SECTION */}
         <View style={styles.section}>
           <SectionHeader title="Financial Details" icon="cash-multiple" />
           <View style={styles.twoColRow}>
@@ -956,7 +902,6 @@ export default function CargoEditScreen() {
           </View>
         </View>
 
-        {/* ACTION BUTTONS */}
         <View style={styles.actionContainer}>
           <TouchableOpacity 
             style={styles.cancelBtn}

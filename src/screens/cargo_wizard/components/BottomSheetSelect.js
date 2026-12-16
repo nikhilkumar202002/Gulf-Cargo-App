@@ -52,7 +52,6 @@ export default function BottomSheetSelect({
                 style={styles.sheet}
               >
             
-            {/* Header */}
             <View style={styles.header}>
               <Text style={styles.title}>{title}</Text>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -60,7 +59,6 @@ export default function BottomSheetSelect({
               </TouchableOpacity>
             </View>
 
-            {/* Search Bar */}
             <View style={styles.searchContainer}>
               <MaterialCommunityIcons name="magnify" size={20} color="#888" style={{marginRight: 8}} />
               <TextInput
@@ -79,7 +77,6 @@ export default function BottomSheetSelect({
               )}
             </View>
 
-            {/* List Data */}
             <FlatList
               data={filteredData}
               keyExtractor={(item, index) => item.id ? item.id.toString() : String(index)}
@@ -96,7 +93,6 @@ export default function BottomSheetSelect({
                 ) : null
               }
               renderItem={({ item }) => {
-                  // normalize data for display
                   const contactNum = item.phone || item.mobile || item.contact_number;
                   const whatsAppNum = item.whatsapp_number || item.whatsapp;
 
@@ -108,7 +104,6 @@ export default function BottomSheetSelect({
                       <View style={{flex: 1}}>
                           <Text style={styles.itemText}>{item.name}</Text>
                           
-                          {/* Display Numbers Row */}
                           <View style={styles.numberRow}>
                               {contactNum ? (
                                   <View style={styles.badge}>

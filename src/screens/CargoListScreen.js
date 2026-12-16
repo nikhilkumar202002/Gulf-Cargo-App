@@ -28,7 +28,6 @@ export default function CargoListScreen() {
   const navigation = useNavigation();
   const { userData } = useUser();
   const { canEditCargo, isSuperAdmin } = getPermissions(userData);
-  // Same scoping as the Dashboard: branch users only see their branch's bills
   const branchFilter = isSuperAdmin ? null : userData?.branch_id || null;
 
   const [cargos, setCargos] = useState([]);
@@ -45,7 +44,7 @@ export default function CargoListScreen() {
 
   const pageRef = useRef(1);
   const lastPageRef = useRef(1);
-  const requestRef = useRef(0);       // ignore responses of superseded requests
+  const requestRef = useRef(0);
   const searchTimerRef = useRef(null);
   const searchStateRef = useRef({ isSearching: false, query: '' });
   searchStateRef.current = { isSearching, query: searchQuery };
@@ -73,7 +72,6 @@ export default function CargoListScreen() {
       lastPageRef.current = meta.last_page || (list.length < 10 ? pageNum : pageNum + 1);
     } catch (e) {
       if (requestId !== requestRef.current) return;
-      // Keep already-loaded rows when only "load more" fails
       if (pageNum === 1) {
         setError(getApiErrorMessage(e, 'Failed to load cargo list'));
         setCargos([]);
@@ -93,7 +91,7 @@ export default function CargoListScreen() {
       setLoading(true);
       setError(null);
       const response = await searchCargoByBookingNo(text);
-      if (requestId !== requestRef.current) return; // a newer search/refresh won
+      if (requestId !== requestRef.current) return;
       setCargos(extractList(response));
     } catch (e) {
       if (requestId !== requestRef.current) return;
@@ -111,8 +109,6 @@ export default function CargoListScreen() {
     }
   }, []);
 
-  // Refetch every time the screen gains focus (not only on first mount), so
-  // edits made from the web app or the edit screen are reflected on return.
   useFocusEffect(
     useCallback(() => {
       const { isSearching: searching, query } = searchStateRef.current;
@@ -123,7 +119,6 @@ export default function CargoListScreen() {
 
   useEffect(() => () => clearTimeout(searchTimerRef.current), []);
 
-  // Debounced: one request after the user stops typing, not one per keystroke.
   const handleSearch = (text) => {
     setSearchQuery(text);
     clearTimeout(searchTimerRef.current);
@@ -160,7 +155,6 @@ export default function CargoListScreen() {
     } else if (action === 'edit' && canEditCargo) {
       navigation.navigate('CargoEdit', { id: selectedCargo.id });
     } else if (action === 'bill') {
-      // Builds the bill from fresh /cargo/{id} data (not this list row).
       setBillLoading(true);
       try {
         await generateInvoicePDF(selectedCargo);
@@ -172,14 +166,9 @@ export default function CargoListScreen() {
 
   const renderCard = ({ item }) => {
     const bookingNo = item.booking_no || `#${item.id}`;
-    // Local date + time. The old code mixed a UTC date with a local time (wrong day
-    // after midnight in KSA) and crashed the whole list on an unparseable date.
-    // The list API sends the bill's own date ("2026-12-16") and time ("11:57:00");
-    // prefer those, and only fall back to created_at.
     const dateStr = item.date ? formatLocalDate(item.date) || String(item.date) : formatLocalDate(item.created_at) || '-';
     const timeStr = item.time ? String(item.time).slice(0, 5) : formatLocalTime(item.created_at) || '--:--';
     
-    // Safety check for boxes/weight
     const boxCount = item.no_of_boxes || (Array.isArray(item.boxes) ? item.boxes.length : 0);
     const totalWeight = item.total_weight || (Array.isArray(item.boxes) ? item.boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0) : 0);
     const weight = toNumber(totalWeight).toFixed(3);
@@ -190,7 +179,6 @@ export default function CargoListScreen() {
         activeOpacity={0.9}
         onPress={() => { setSelectedCargo(item); setMenuVisible(true); }}
       >
-        {/* Top Row: Invoice Label & Badge */}
         <View style={styles.cardHeader}>
             <View>
                 <Text style={styles.invoiceLabel}>Invoice Number</Text>
@@ -201,18 +189,14 @@ export default function CargoListScreen() {
             </View>
         </View>
 
-        {/* --- DIVIDER LINE ADDED HERE --- */}
         <View style={styles.cardDivider} />
 
-        {/* Middle Row: Date | Boxes | Weight */}
         <View style={styles.metaRow}>
             <Text style={styles.metaText}>{dateStr} | {timeStr}</Text>
             <Text style={styles.metaText}>{boxCount} Boxes | {weight} kg</Text>
         </View>
 
-        {/* Bottom Row: Parties */}
         <View style={styles.partiesRow}>
-            {/* Shipper */}
             <View style={styles.partyColumn}>
                 <Text style={styles.partyLabel}>Shipper</Text>
                 <Text style={styles.partyName} numberOfLines={1}>
@@ -220,13 +204,11 @@ export default function CargoListScreen() {
                 </Text>
             </View>
 
-            {/* Arrow */}
             <View style={styles.arrowContainer}>
                 <View style={styles.arrowLine} />
                 <MaterialCommunityIcons name="arrow-right-thin" size={20} color="#ccc" />
             </View>
 
-            {/* Consignee */}
             <View style={[styles.partyColumn, {alignItems: 'flex-end'}]}>
                 <Text style={styles.partyLabel}>Consignee</Text>
                 <Text style={styles.partyName} numberOfLines={1}>
@@ -235,7 +217,6 @@ export default function CargoListScreen() {
             </View>
         </View>
 
-        {/* Net Total Row */}
         <View style={styles.netTotalRow}>
             <Text style={styles.netTotalLabel}>Net Total</Text>
             <Text style={styles.netTotalValue}>SAR {toNumber(item.net_total).toFixed(2)}</Text>
@@ -246,7 +227,6 @@ export default function CargoListScreen() {
 
   return (
     <>
-      {/* Context Menu Modal */}
       <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>
         <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
           <View style={styles.contextMenu}>
@@ -275,10 +255,7 @@ export default function CargoListScreen() {
       <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
         <StatusBar barStyle="dark-content" />
       
-      {/* Search Header */}
       <View style={styles.headerContainer}>
-        {/* Removed "All Cargo List" text if you want it cleaner like the search-only header in some UI, 
-            but keeping per previous request. */}
         <Text style={styles.pageTitle}>All Cargo List</Text>
         <View style={styles.searchContainer}>
           <MaterialCommunityIcons name="magnify" size={20} color="#9CA3AF" style={{marginRight: 8}} />
@@ -334,7 +311,6 @@ export default function CargoListScreen() {
 
     </SafeAreaView>
 
-      {/* Bill generation takes a few requests: show progress instead of a silent wait */}
       <Modal visible={billLoading} transparent animationType="fade" onRequestClose={() => {}}>
         <View style={styles.modalOverlay}>
           <View style={styles.contextMenu}>
@@ -348,9 +324,8 @@ export default function CargoListScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F9FAFB' }, // Light gray background
+  container: { flex: 1, backgroundColor: '#F9FAFB' },
   
-  // Header
   headerContainer: {
     backgroundColor: '#fff',
     paddingHorizontal: 16,
@@ -381,19 +356,16 @@ const styles = StyleSheet.create({
     height: '100%',
   },
 
-  // List
   listContent: { 
     padding: 16,
     paddingBottom: 100 
   },
   
-  // Card
   card: {
     backgroundColor: '#fff',
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
-    // Soft shadow
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -401,12 +373,11 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   
-  // Card Header (Invoice info)
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 8, // Reduced slightly to hug the divider
+    marginBottom: 8,
   },
   invoiceLabel: {
     fontSize: 14,
@@ -419,7 +390,7 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
   },
   invoiceBadge: {
-    backgroundColor: '#34339A', // Deep purple from screenshot
+    backgroundColor: '#34339A',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 6,
@@ -430,14 +401,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  // NEW DIVIDER STYLE
   cardDivider: {
     height: 1,
-    backgroundColor: '#F3F4F6', // Very light gray divider
+    backgroundColor: '#F3F4F6',
     marginVertical: 10,
   },
 
-  // Meta Row (Date | Boxes)
   metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -448,7 +417,6 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
   },
 
-  // Parties Row
   partiesRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -460,7 +428,7 @@ const styles = StyleSheet.create({
   partyLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#EF4444', // Red
+    color: '#EF4444',
     marginBottom: 2,
   },
   partyName: {
@@ -469,7 +437,6 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
   
-  // Arrow Divider
   arrowContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -482,7 +449,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Net Total Row
   netTotalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -504,7 +470,6 @@ const styles = StyleSheet.create({
     color: '#34339A',
   },
 
-  // Misc
   centerLoader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyState: { alignItems: 'center', marginTop: 100 },
   emptyTitle: { fontSize: 16, fontWeight: '600', color: '#6B7280', marginTop: 16 },
@@ -514,7 +479,6 @@ const styles = StyleSheet.create({
   retryButton: { backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8, marginTop: 20 },
   retryButtonText: { color: '#fff', fontWeight: '600', fontSize: 14 },
 
-  // Modal
   modalOverlay: { 
     flex: 1, 
     backgroundColor: 'rgba(0,0,0,0.4)', 

@@ -22,14 +22,12 @@ export default function EditReceiverScreen() {
   const { id } = route.params;
   const { userData } = useUser();
 
-  // --- MASTER DATA ---
   const [countries, setCountries] = useState([]);
   const [states, setStates] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [phoneCodes, setPhoneCodes] = useState([]);
   const [documentTypes, setDocumentTypes] = useState([]);
 
-  // --- LOADING STATES ---
   const [fetching, setFetching] = useState(true);
   const [saving, setSaving] = useState(false);
   const [modalType, setModalType] = useState(null); 
@@ -97,13 +95,11 @@ export default function EditReceiverScreen() {
       let districtName = '';
       let documentTypeName = '';
 
-      // Get document type name
       if(party.document_type_id) {
          const docType = documentTypesData.find(d => d.id == party.document_type_id);
          documentTypeName = docType?.name || party.document_type_name || '';
       }
 
-      // Get country name from countries array
       if(party.country_id) {
          const country = countriesData.find(c => c.id == party.country_id);
          countryName = country?.name || '';
@@ -112,7 +108,6 @@ export default function EditReceiverScreen() {
          loadedStates = safeExtract(sRes).filter(s => s.country_id == party.country_id);
          setStates(loadedStates);
          
-         // Get state name from loaded states
          if(party.state_id) {
             const state = loadedStates.find(s => s.id == party.state_id);
             stateName = state?.name || '';
@@ -124,14 +119,12 @@ export default function EditReceiverScreen() {
          loadedDistricts = safeExtract(dRes).filter(d => d.state_id == party.state_id);
          setDistricts(loadedDistricts);
          
-         // Get district name from loaded districts or from party data
          if(party.district_id) {
             const district = loadedDistricts.find(d => d.id == party.district_id);
             districtName = district?.name || party.district_name || '';
          }
          
             if(loadedDistricts.length === 0 && districtName) {
-                // Fallback: show dropdown with the saved district so the dropdown remains visible
                 const fallbackId = party.district_id || 'saved-district';
                 const fallbackName = districtName;
                 setDistricts([{ id: fallbackId, name: fallbackName }]);
@@ -140,7 +133,6 @@ export default function EditReceiverScreen() {
                 setManualDistrict(true);
             }
         } else if (party.district_name) {
-            // No state lookup available but we still have a saved district name; keep dropdown visible with fallback option
             districtName = party.district_name;
             const fallbackId = party.district_id || 'saved-district';
             setDistricts([{ id: fallbackId, name: districtName }]);
@@ -217,9 +209,6 @@ export default function EditReceiverScreen() {
      if (!String(form.name).trim()) return Alert.alert("Required", "Full name is required");
      setSaving(true);
      try {
-        // Plain JSON: PHP/Laravel does not parse multipart bodies on PATCH, so the
-        // old FormData request reached the server with empty fields.
-        // country_id / state_id were also never sent, so those edits were lost.
         const payload = {
           name: String(form.name).trim(),
           email: String(form.email || '').trim(),
@@ -227,7 +216,7 @@ export default function EditReceiverScreen() {
           contact_number: String(form.contact_number || '').trim(),
           whatsapp_code: form.whatsapp_code || '+966',
           whatsapp_number: String(form.whatsapp_number || '').trim(),
-          customer_type_id: 2, // Receiver
+          customer_type_id: 2,
           country_id: form.country_id || null,
           state_id: form.state_id || null,
           city: String(form.city || '').trim(),
@@ -238,7 +227,6 @@ export default function EditReceiverScreen() {
           document_id: String(form.document_id || '').trim(),
         };
 
-        // District: a real id from the list, or free text when the state has no districts
         const hasRealDistrictId = form.district_id && form.district_id !== 'saved-district';
         if (!manualDistrict && hasRealDistrictId) payload.district_id = form.district_id;
         else if (form.district_name) payload.district_name = form.district_name;
@@ -288,7 +276,6 @@ export default function EditReceiverScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex:1, backgroundColor:'#f8f9ff'}}>
-        {/* HEADER */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <MaterialCommunityIcons name="arrow-left" size={24} color="#000" />
@@ -298,18 +285,15 @@ export default function EditReceiverScreen() {
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, isLandscape && styles.scrollContentLandscape]}>
-            {/* SECTION 1: PERSONAL DETAILS */}
             <View style={styles.card}>
                 {renderSectionHeader(1, "Personal Details")}
                 <View style={styles.cardContent}>
-                    {/* FULL NAME */}
                     <View style={{marginBottom: 15}}>
                         <Text style={styles.label}>Full Name <Text style={{color:'red'}}>*</Text></Text>
                         <TextInput value={form.name} onChangeText={t => setForm({...form, name: t})} style={styles.input} placeholder="Receiver Name"/>
                     </View>
                     
                     <View style={isLandscape ? styles.twoColumnLayout : {}}>
-                        {/* CONTACT NUMBER */}
                         <View style={[isLandscape ? {flex: 1, marginRight: 8} : {marginBottom: 15}]}>
                             <Text style={styles.label}>Contact Number</Text>
                             <View style={{flexDirection: 'row', gap: 8}}>
@@ -321,7 +305,6 @@ export default function EditReceiverScreen() {
                             </View>
                         </View>
 
-                        {/* WHATSAPP NUMBER */}
                         <View style={[isLandscape ? {flex: 1, marginLeft: 8} : {marginBottom: 15}]}>
                             <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5}}>
                                 <Text style={styles.label}>WhatsApp Number</Text>
@@ -342,7 +325,6 @@ export default function EditReceiverScreen() {
                 </View>
             </View>
 
-            {/* SECTION 2: ADDRESS DETAILS */}
             <View style={styles.card}>
                 {renderSectionHeader(2, "Address Details")}
                 <View style={styles.cardContent}>
@@ -380,7 +362,6 @@ export default function EditReceiverScreen() {
                 </View>
             </View>
 
-            {/* SECTION 3: DOCUMENTS */}
             <View style={styles.card}>
                 {renderSectionHeader(3, "Documents")}
                 <View style={styles.cardContent}>

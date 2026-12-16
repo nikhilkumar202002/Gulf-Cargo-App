@@ -13,7 +13,6 @@ const Header = () => {
   const navigation = useNavigation();
   const [menuVisible, setMenuVisible] = useState(false);
 
-  // userData is always the flat, normalized user (see UserContext.normalizeUser)
   const currentUser = userData || {};
 
   const toggleMenu = () => setMenuVisible(!menuVisible);
@@ -50,7 +49,6 @@ const Header = () => {
 
   return (
     <View style={styles.headerContainer}>
-      {/* Left Content */}
       <View style={styles.leftContainer}>
         <View style={styles.brandMark}>
           <MaterialCommunityIcons name="truck-fast-outline" size={20} color="#fff" />
@@ -59,17 +57,10 @@ const Header = () => {
           <View style={styles.identityBlock}>
             <Text style={styles.welcomeText}>Welcome back</Text>
             <Text style={styles.headerNameText}>{currentUser.name}</Text>
-            {/* <View style={styles.branchPill}>
-              <MaterialCommunityIcons name="office-building-marker-outline" size={12} color={colors.secondary} />
-              <Text style={styles.headerBranchText} numberOfLines={1}>
-                {currentUser.branch?.name || 'No Branch Assigned'}
-              </Text>
-            </View> */}
           </View>
         ) : (
           <View style={styles.identityBlock}>
             <Text style={styles.welcomeText}>Welcome</Text>
-            {/* Fallback values matching your design if user data is loading */}
             <Text style={styles.headerNameText}>Gulf Cargo KSA</Text>
             <View style={styles.branchPill}>
               <MaterialCommunityIcons name="office-building-marker-outline" size={12} color={colors.secondary} />
@@ -79,7 +70,6 @@ const Header = () => {
         )}
       </View>
 
-      {/* Right Content */}
       <View style={styles.rightContainer}>
         <TouchableOpacity onPress={toggleMenu} style={styles.avatarButton} activeOpacity={0.8}>
           {currentUser.profile_pic ? (
@@ -95,7 +85,6 @@ const Header = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Dropdown Menu */}
       {menuVisible && (
         <Modal transparent visible={menuVisible} animationType="fade" onRequestClose={closeMenu}>
           <Pressable style={{ flex: 1 }} onPress={closeMenu}>
@@ -139,7 +128,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     backgroundColor: '#fff',
     borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6', // Very subtle bottom border
+    borderBottomColor: '#F3F4F6',
   },
   leftContainer: { 
     flex: 1, 
@@ -169,7 +158,7 @@ const styles = StyleSheet.create({
     marginBottom: 1,
   },
   headerNameText: { 
-    fontFamily: 'InstrumentSans-SemiBold', // Make sure this is loaded in your Expo app
+    fontFamily: 'InstrumentSans-SemiBold',
     fontSize: 17, 
     fontWeight: '700', 
     color: '#111827',
@@ -205,14 +194,14 @@ const styles = StyleSheet.create({
     height: 42, 
     borderRadius: 21, 
     borderWidth: 2,
-    borderColor: '#ed2624', // Red border matching design
+    borderColor: '#ed2624',
   },
   fallbackAvatar: {
     width: 42, 
     height: 42, 
     borderRadius: 21, 
     borderWidth: 2, 
-    borderColor: '#ed2624', // Red border matching design
+    borderColor: '#ed2624',
     backgroundColor: '#F3F4F6',
     alignItems: 'center',
     justifyContent: 'center'

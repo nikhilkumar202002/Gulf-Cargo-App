@@ -25,9 +25,6 @@ export default function LoginScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false); 
   const [isFocused, setIsFocused] = useState(null);
 
-  // Restore a saved session. The profile MUST be loaded before entering the app:
-  // role, branch and name all come from it (without it admins lose Edit, the
-  // wizard has no branch and new customers get created in the wrong branch).
   useEffect(() => {
     let cancelled = false;
     const checkExistingSession = async () => {
@@ -43,8 +40,6 @@ export default function LoginScreen({ navigation }) {
           setUserFromApi(profileResponse.data);
           navigation.replace('Dashboard');
         } catch (error) {
-          // 401 is handled globally (token cleared, stay here). If we are merely
-          // offline, still let the user in: the Dashboard reloads the profile.
           if (!cancelled && !error.response) navigation.replace('Dashboard');
         }
       } finally {
@@ -115,7 +110,6 @@ export default function LoginScreen({ navigation }) {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Logo Section */}
           <View style={styles.headerSection}>
             <Image 
               source={require('../../assets/Logo.png')} 
@@ -124,15 +118,12 @@ export default function LoginScreen({ navigation }) {
             />
           </View>
 
-          {/* Titles */}
           <View style={styles.textHeader}>
             <Text style={styles.welcomeText}>Sign In</Text>
             <Text style={styles.instructionText}>Sign in to your account</Text>
           </View>
 
-          {/* Form Section */}
           <View style={styles.formContainer}>
-            {/* Email Input */}
             <View style={styles.inputGroup}>
               <View style={[
                 styles.inputField, 
@@ -152,7 +143,6 @@ export default function LoginScreen({ navigation }) {
               </View>
             </View>
 
-            {/* Password Input */}
             <View style={styles.inputGroup}>
               <View style={[
                 styles.inputField, 
@@ -181,7 +171,6 @@ export default function LoginScreen({ navigation }) {
               </View>
             </View>
 
-            {/* Forgot Password Link */}
             <TouchableOpacity 
               style={styles.forgotPasswordContainer}
               onPress={() => Alert.alert("Reset", "Contact Admin")}
@@ -189,7 +178,6 @@ export default function LoginScreen({ navigation }) {
               <Text style={styles.forgotLink}>Forgot Password?</Text>
             </TouchableOpacity>
 
-            {/* Login Button */}
             <TouchableOpacity 
               onPress={handleLogin} 
               disabled={loading}
@@ -206,7 +194,6 @@ export default function LoginScreen({ navigation }) {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Footer */}
       <View style={styles.footerInfo}>
         <Text style={styles.versionLabel}>BUILD v{APP_VERSION}</Text>
         <View style={styles.dotSeparator} />
@@ -226,7 +213,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20, 
     justifyContent: 'center',
     paddingTop: 60,
-    paddingBottom: 100 // Extra padding for footer
+    paddingBottom: 100
   },
   headerSection: { 
     alignItems: 'center', 
@@ -269,7 +256,7 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB'
   },
   inputFieldActive: {
-    borderColor: '#433CA7', // Dark purple highlight on focus
+    borderColor: '#433CA7',
   },
   textInput: { 
     flex: 1, 
@@ -286,7 +273,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   forgotLink: { 
-    color: '#E83D48', // Red color matching the design
+    color: '#E83D48',
     fontSize: 13,
     fontWeight: '400',
     fontFamily: 'InstrumentSans-Regular'

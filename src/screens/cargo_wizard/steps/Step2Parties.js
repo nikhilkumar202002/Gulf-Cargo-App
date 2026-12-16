@@ -13,7 +13,6 @@ export default function Step2Parties({ data, update }) {
   const { userData } = useUser();
   const [loading, setLoading] = useState(false);
   
-  // Lists & Pagination State
   const [sendersList, setSendersList] = useState([]);
   const [senderPage, setSenderPage] = useState(1);
   const [senderLastPage, setSenderLastPage] = useState(1);
@@ -24,7 +23,6 @@ export default function Step2Parties({ data, update }) {
   const [receiverLastPage, setReceiverLastPage] = useState(1);
   const [receiverLoadingMore, setReceiverLoadingMore] = useState(false);
   
-  // UI State
   const [viewMode, setViewMode] = useState('list'); 
   const [showSenderSelect, setShowSenderSelect] = useState(false);
   const [showReceiverSelect, setShowReceiverSelect] = useState(false);
@@ -62,7 +60,6 @@ export default function Step2Parties({ data, update }) {
       setReceiverPage(1);
       setReceiverLastPage(rParsed.lastPage);
     } catch (e) {
-      // Silently handle fetch errors
     } finally {
       setLoading(false);
     }
@@ -91,21 +88,17 @@ export default function Step2Parties({ data, update }) {
       setPage(nextPage);
       setLastPage(parsed.lastPage);
     } catch (e) {
-      // Silently handle pagination errors
     } finally {
       setLoadingMore(false);
     }
   };
 
-  // --- RENDER HELPERS ---
   const renderCard = (type, selectedParty, onOpenSelect, onCreate) => {
     const isSender = type === 'sender';
     const accentColor = isSender ? '#C7245C' : colors.secondary;
-    // Helper to get display values safely
     const contactNum = selectedParty?.contact_number || selectedParty?.phone || selectedParty?.mobile;
     const whatsAppNum = selectedParty?.whatsapp_number || selectedParty?.whatsapp;
     
-    // Construct address string
     const addressParts = [
         selectedParty?.address, 
         selectedParty?.city, 
@@ -116,7 +109,6 @@ export default function Step2Parties({ data, update }) {
 
     return (
         <View style={styles.cardContainer}>
-            {/* Header Row: Label + Add New Button */}
             <View style={styles.headerRow}>
                 <View style={styles.headerLabelRow}>
                     <View style={[styles.headerDot, { backgroundColor: accentColor }]} />
@@ -146,7 +138,6 @@ export default function Step2Parties({ data, update }) {
                 ) : selectedParty ? (
                     <View style={styles.selectedContent}>
                         
-                        {/* 1. Top Section: Avatar & Name */}
                         <View style={styles.topSection}>
                             <View style={[styles.avatar, { backgroundColor: isSender ? '#FDECEA' : '#EEF2FF' }]}>
                                 <Text style={[styles.avatarText, { color: accentColor }]}>
@@ -164,10 +155,8 @@ export default function Step2Parties({ data, update }) {
                         
                         <View style={styles.divider} />
 
-                        {/* 2. Details Section (Vertical List for better spacing) */}
                         <View style={styles.detailsContainer}>
                             
-                            {/* Contact Number */}
                             {contactNum ? (
                                 <View style={styles.detailRow}>
                                     <View style={styles.iconBox}>
@@ -180,7 +169,6 @@ export default function Step2Parties({ data, update }) {
                                 </View>
                             ) : null}
 
-                            {/* WhatsApp Number */}
                             {whatsAppNum ? (
                                 <View style={[styles.detailRow, {marginTop: 8}]}>
                                     <View style={styles.iconBox}>
@@ -193,7 +181,6 @@ export default function Step2Parties({ data, update }) {
                                 </View>
                             ) : null}
 
-                            {/* Address */}
                             {fullAddress ? (
                                 <View style={[styles.detailRow, {marginTop: 8}]}>
                                     <View style={styles.iconBox}>
@@ -211,7 +198,6 @@ export default function Step2Parties({ data, update }) {
                         </View>
                     </View>
                 ) : (
-                    // EMPTY STATE
                     <View style={styles.emptyState}>
                         <View style={styles.emptyIconCircle}>
                             <MaterialCommunityIcons name={isSender ? 'account-arrow-right-outline' : 'account-arrow-left-outline'} size={24} color={accentColor} />
@@ -225,7 +211,6 @@ export default function Step2Parties({ data, update }) {
     );
   };
 
-  // --- MODE 2: LIST VIEW ---
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -244,7 +229,6 @@ export default function Step2Parties({ data, update }) {
           () => setViewMode('create_receiver')
         )}
 
-        {/* SELECTION MODALS */}
         <BottomSheetSelect 
           visible={showSenderSelect} 
           title="Select Sender" 
@@ -265,7 +249,6 @@ export default function Step2Parties({ data, update }) {
           loadingMore={receiverLoadingMore}
         />
 
-        {/* CREATE PARTY MODAL */}
         <Modal
           visible={viewMode === 'create_sender' || viewMode === 'create_receiver'}
           animationType="slide"
@@ -319,7 +302,6 @@ const styles = StyleSheet.create({
   },
   newBtnText: { fontSize: 11, fontWeight: '700', marginLeft: 4 },
   
-  // Card Styles
   card: { 
       backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb',
       elevation: 2, shadowColor: '#000', shadowOffset: {width:0, height:1}, shadowOpacity: 0.05, shadowRadius: 3,
@@ -330,7 +312,6 @@ const styles = StyleSheet.create({
   
   selectedContent: { padding: 0 },
 
-  // 1. Top Section
   topSection: { 
       flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#f9fafb' 
   },
@@ -349,14 +330,12 @@ const styles = StyleSheet.create({
 
   divider: { height: 1, backgroundColor: '#e5e7eb' },
 
-  // 2. Details Section
   detailsContainer: { paddingHorizontal: 12, paddingVertical: 10 },
   detailRow: { flexDirection: 'row', alignItems: 'flex-start' },
-  iconBox: { width: 20, paddingTop: 2 }, // Aligns icon with first line of text
+  iconBox: { width: 20, paddingTop: 2 },
   detailLabel: { fontSize: 10, color: '#9ca3af', fontWeight: '600', marginBottom: 1, textTransform: 'uppercase' },
   detailValue: { fontSize: 13, color: '#374151', fontWeight: '500' },
 
-  // Empty State
   emptyState: { 
       flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, minHeight: 64 
   },

@@ -3,7 +3,6 @@ import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Platform 
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-// Ensure these service paths are correct for your project
 import { 
   getActiveShipmentMethods, 
   getActiveDeliveryTypes, 
@@ -12,7 +11,6 @@ import {
 import BottomSheetSelect from '../components/BottomSheetSelect'; 
 
 export default function Step3Shipment({ data, update }) {
-  // --- STATE ---
   const [shipmentMethods, setShipmentMethods] = useState([]);
   const [deliveryTypes, setDeliveryTypes] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
@@ -22,7 +20,6 @@ export default function Step3Shipment({ data, update }) {
   const [showDelType, setShowDelType] = useState(false);
   const [showPayMethod, setShowPayMethod] = useState(false);
 
-  // --- EFFECT: LOAD DATA ---
   useEffect(() => {
     loadMasterData();
   }, []);
@@ -30,14 +27,12 @@ export default function Step3Shipment({ data, update }) {
   const loadMasterData = async () => {
     setLoadingMasterData(true);
     try {
-      // 1. Fetch all API lists in parallel
       const [smRes, dtRes, pmRes] = await Promise.all([
         getActiveShipmentMethods(),
         getActiveDeliveryTypes(),
         getActivePaymentMethods()
       ]);
 
-      // 2. Extract arrays safely
       const smList = smRes.data?.data || smRes.data || [];
       const dtList = dtRes.data?.data || dtRes.data || [];
       const pmList = pmRes.data?.data || pmRes.data || [];
@@ -46,25 +41,20 @@ export default function Step3Shipment({ data, update }) {
       setDeliveryTypes(dtList);
       setPaymentMethods(pmList);
 
-      // 3. APPLY DEFAULTS (Only if no value is currently selected)
       
-      // Default: IND SEA
       if (!data.shipping_method_id) {
         findAndSelect(smList, 'IND SEA', 'shipping_method_id', 'shipping_method_name');
       }
 
-      // Default: DOOR TO DOOR
       if (!data.delivery_type_id) {
         findAndSelect(dtList, 'DOOR TO DOOR', 'delivery_type_id', 'delivery_type_name');
       }
 
-      // Default: CASH
       if (!data.payment_method_id) {
         findAndSelect(pmList, 'CASH', 'payment_method_id', 'payment_method_name');
       }
 
     } catch (e) {
-      // Silently handle shipment data load errors
     } finally {
       setLoadingMasterData(false);
     }
@@ -84,9 +74,7 @@ export default function Step3Shipment({ data, update }) {
     }
   };
 
-  // --- RENDER HELPERS ---
 
-  // Reusable Card Component for Dropdowns to match the UI
   const SelectionCard = ({ label, value, placeholder, icon, onPress }) => (
     <TouchableOpacity style={[styles.card, value && styles.selectedCard]} onPress={onPress} activeOpacity={0.82}>
       <View style={[styles.iconContainer, value && styles.selectedIconContainer]}>
@@ -114,7 +102,6 @@ export default function Step3Shipment({ data, update }) {
       <Text style={styles.sectionHeader}>Shipment Details</Text>
       {loadingMasterData && <Text style={styles.helperText}>Loading available shipment options...</Text>}
 
-      {/* 1. SHIPMENT METHOD */}
       <SelectionCard 
         label="Shipment Method"
         value={data.shipping_method_name}
@@ -123,7 +110,6 @@ export default function Step3Shipment({ data, update }) {
         onPress={() => setShowShipMethod(true)}
       />
 
-      {/* 2. DELIVERY TYPE */}
       <SelectionCard 
         label="Delivery Type"
         value={data.delivery_type_name}
@@ -132,7 +118,6 @@ export default function Step3Shipment({ data, update }) {
         onPress={() => setShowDelType(true)}
       />
 
-      {/* 3. PAYMENT METHOD */}
       <SelectionCard 
         label="Payment Method"
         value={data.payment_method_name}
@@ -145,7 +130,6 @@ export default function Step3Shipment({ data, update }) {
 
       <Text style={styles.sectionHeader}>LRL Tracking Code & Special Marks (Optional)</Text>
 
-      {/* 4. TRACKING CODE */}
       <View style={styles.inputCard}>
         <TextInput 
           style={styles.textInput} 
@@ -156,7 +140,6 @@ export default function Step3Shipment({ data, update }) {
         />
       </View>
 
-      {/* 5. SPECIAL REMARKS */}
       <View style={[styles.inputCard, styles.textAreaCard]}>
         <TextInput 
           style={[styles.textInput, styles.textArea]} 
@@ -171,7 +154,6 @@ export default function Step3Shipment({ data, update }) {
 
       <View style={{height: 40}} />
 
-      {/* --- BOTTOM SHEETS --- */}
       <BottomSheetSelect 
         visible={showShipMethod} 
         title="Select Shipment Method" 
@@ -212,8 +194,6 @@ export default function Step3Shipment({ data, update }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    // Typically the parent wizard has padding, but if not:
-    // paddingHorizontal: 20, 
   },
   sectionHeader: {
     fontSize: 16,
@@ -233,7 +213,6 @@ const styles = StyleSheet.create({
   spacer: {
     height: 16,
   },
-  // Card Styles
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -241,7 +220,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     marginBottom: 12,
-    // Minimal shadow/border to match image
     borderWidth: 1,
     borderColor: '#F3F4F6',
     elevation: 1,
@@ -258,7 +236,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 10,
-    backgroundColor: '#EEF2FF', // Light Indigo background
+    backgroundColor: '#EEF2FF',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -278,10 +256,10 @@ const styles = StyleSheet.create({
   },
   cardValue: {
     fontSize: 12,
-    color: '#6B7280', // Gray-500
+    color: '#6B7280',
   },
   placeholderText: {
-    color: '#9CA3AF', // Gray-400
+    color: '#9CA3AF',
   },
   checkBadge: {
     width: 24,
@@ -292,13 +270,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   
-  // Input Styles
   inputCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: '#F3F4F6', // Very subtle border
+    borderColor: '#F3F4F6',
     marginBottom: 12,
     justifyContent: 'center',
     height: 56,

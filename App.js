@@ -44,7 +44,6 @@ export default function App() {
             gestureDirection: 'horizontal',
           }}
         >
-          {/* Auth Screens */}
           <Stack.Screen 
             name="Splash" 
             component={SplashScreen}
@@ -56,7 +55,6 @@ export default function App() {
             options={{ animationEnabled: false }}
           />
 
-          {/* Main Dashboard with Common Layout */}
           <Stack.Screen 
             name="Dashboard" 
             component={MainLayout}
@@ -66,7 +64,6 @@ export default function App() {
             }}
           />
 
-          {/* Detail/Modal Screens (Overlays on main layout) */}
           <Stack.Group
             screenOptions={{
               presentation: 'modal',

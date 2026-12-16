@@ -13,7 +13,6 @@ export default function SettingScreen() {
   const { userData, clearSession } = useUser();
   const navigation = useNavigation();
 
-  // Access user data safely based on your context structure
   const currentUser = userData || {};
 
   const handleLogout = () => {
@@ -51,7 +50,6 @@ export default function SettingScreen() {
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-      {/* 1. PROFILE HEADER */}
       <View style={styles.profileHeader}>
         <View style={styles.avatarContainer}>
           {currentUser.profile_pic ? (
@@ -68,7 +66,6 @@ export default function SettingScreen() {
       </View>
 
       <View style={styles.content}>
-        {/* 2. ACCOUNT SECTION */}
         <Text style={styles.sectionTitle}>Account & Branch</Text>
         <View style={styles.sectionCard}>
           <SettingItem 
@@ -86,7 +83,6 @@ export default function SettingScreen() {
           />
         </View>
 
-        {/* 3. APP INFO */}
         <Text style={styles.sectionTitle}>Application</Text>
         <View style={styles.sectionCard}>
           <SettingItem 
@@ -97,7 +93,6 @@ export default function SettingScreen() {
           />
         </View>
 
-        {/* 5. LOGOUT */}
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
           <MaterialCommunityIcons name="logout" size={20} color={colors.primary} />
           <Text style={styles.logoutText}>Sign Out</Text>

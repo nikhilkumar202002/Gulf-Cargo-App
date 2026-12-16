@@ -1,15 +1,3 @@
-// Single source of truth for cargo bill maths.
-// Used by the create wizard (Charges + Review + submit) and the edit screen, so the
-// amounts the user sees are exactly the amounts sent to the API and printed on the bill.
-//
-//   total_cost   = Total Weight row (qty x rate)
-//   bill_charges = duty + packing + additional packing + insurance + AWB + volume weight
-//                  (+ carried_bill_charges, see below)
-//   vat_cost     = VAT row
-//   net_total    = total_cost + bill_charges + vat_cost - discount
-//
-// Row keys are the API column names: quantity_<key>, unit_rate_<key>, amount_<key>
-// (checked against GET /cargo/{id}; note VAT is "vat_amount", not "vat").
 
 export const CHARGE_ROWS = [
   { label: 'Total Weight', key: 'total_weight', readOnlyQty: true },
@@ -28,7 +16,6 @@ export const BILL_CHARGE_KEYS = [
   'awb_fee', 'volume_weight',
 ];
 
-// Accepts numbers, numeric strings, "1,5" (comma decimal) and Arabic-Indic digits.
 export const toNumber = (value) => {
   if (value === null || value === undefined || value === '') return 0;
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -46,7 +33,6 @@ export const round2 = (n) => Math.round((toNumber(n) + Number.EPSILON) * 100) / 
 export const sumBoxWeights = (boxes) =>
   (Array.isArray(boxes) ? boxes : []).reduce((sum, box) => sum + toNumber(box?.weight), 0);
 
-// Returns every derived amount as a 2-decimal string, ready for state or payload.
 export const computeCharges = (form) => {
   const result = {};
   const amount = {};
@@ -58,9 +44,6 @@ export const computeCharges = (form) => {
   });
 
   const totalCost = amount.total_weight;
-  // "Other Charges" is not shown: the API has no other_charges columns, so the row was
-  // never saved. carried_bill_charges is an app-only value used when a bill comes back
-  // with totals but no per-row breakdown, so its existing Bill Charges are kept.
   const billCharges =
     BILL_CHARGE_KEYS.reduce((sum, key) => sum + amount[key], 0) + round2(toNumber(form.carried_bill_charges));
   const vatCost = amount.vat_amount;

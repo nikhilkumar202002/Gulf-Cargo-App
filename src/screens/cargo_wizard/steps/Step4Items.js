@@ -4,11 +4,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function Step4Items({ data, update }) {
   
-  // --- ACTIONS ---
   const addBox = () => {
     const newBox = {
         weight: '',
-        // Initialize new items with weight instead of price focus
         items: [{ name: '', qty: '1', weight: '' }] 
     };
     update('boxes', [...data.boxes, newBox]);
@@ -33,12 +31,10 @@ export default function Step4Items({ data, update }) {
     );
   };
 
-  // Immutable updates: the old code mutated box/item objects shared with the previous state.
   const updateBoxField = (boxIndex, field, value) => {
     update('boxes', data.boxes.map((box, i) => (i === boxIndex ? { ...box, [field]: value } : box)));
   };
 
-  // --- ITEM ACTIONS ---
   const addItem = (boxIndex) => {
     update('boxes', data.boxes.map((box, i) => (
       i === boxIndex ? { ...box, items: [...box.items, { name: '', qty: '1', weight: '' }] } : box
@@ -63,7 +59,6 @@ export default function Step4Items({ data, update }) {
     )));
   };
 
-  // Helper to calculate summary
   const getTotalItems = () => {
     return data.boxes.reduce((acc, box) => acc + box.items.length, 0);
   };
@@ -76,7 +71,6 @@ export default function Step4Items({ data, update }) {
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <View>
-          {/* <Text style={styles.eyebrow}>Cargo Content</Text> */}
           <Text style={styles.title}>Boxes & Items</Text>
         </View>
         <View style={styles.summaryPills}>
@@ -87,7 +81,6 @@ export default function Step4Items({ data, update }) {
 
       {data.boxes.map((box, boxIndex) => (
         <View key={boxIndex} style={styles.boxCard}>
-            {/* Box Header */}
             <View style={styles.boxHeader}>
                 <View style={{flexDirection:'row', alignItems:'center'}}>
                     <View style={styles.boxIconContainer}>
@@ -107,7 +100,6 @@ export default function Step4Items({ data, update }) {
 
              <View style={styles.divider} />
 
-            {/* Box Weight Input */}
             <View style={styles.weightRow}>
                 <View style={{flexDirection: 'row', alignItems: 'center'}}>
                     <Text style={styles.label}>Total Box Weight (KG)</Text>
@@ -124,11 +116,9 @@ export default function Step4Items({ data, update }) {
               <Text style={styles.inlineHelp}>Enter the total weight for this box.</Text>
             )}
 
-            {/* Items List */}
             <View style={styles.itemsContainer}>
                 {box.items.map((item, itemIndex) => (
                     <View key={itemIndex} style={styles.itemRow}>
-                        {/* ITEM NAME */}
                         <View style={{flex: 3, marginRight: 8}}>
                             <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 6}}>
                                 <Text style={styles.itemLabel}>Item Name</Text>
@@ -141,7 +131,6 @@ export default function Step4Items({ data, update }) {
                             />
                         </View>
 
-                        {/* QTY */}
                         <View style={{flex: 1, marginRight: 8}}>
                             <Text style={styles.itemLabel}>Qty</Text>
                             <TextInput 
@@ -152,7 +141,6 @@ export default function Step4Items({ data, update }) {
                             />
                         </View>
 
-                        {/* WEIGHT (KG) */}
                         <View style={{flex: 1.2}}>
                             <Text style={styles.itemLabel}>KG</Text>
                             <TextInput 
@@ -163,7 +151,6 @@ export default function Step4Items({ data, update }) {
                             />
                         </View>
 
-                        {/* Remove Item Button (Small X) */}
                          {box.items.length > 1 && (
                             <TouchableOpacity onPress={() => removeItem(boxIndex, itemIndex)} style={styles.deleteItemBtn} activeOpacity={0.75}>
                                 <MaterialCommunityIcons name="close" size={16} color="#999" />
@@ -213,7 +200,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#EEF2FF',
   },
   
-  // Header
   boxHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   boxIconContainer: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#EEF2FF', justifyContent: 'center', alignItems: 'center', marginRight: 10 },
   boxTitle: { fontSize: 15, fontWeight: '600', color: '#111827' },
@@ -224,7 +210,6 @@ const styles = StyleSheet.create({
   },
   divider: { height: 1, backgroundColor: '#F3F4F6', marginBottom: 16 },
 
-  // Weight Row
   weightRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   label: { fontSize: 14, fontWeight: '600', color: '#111827' },
   weightInput: { 
@@ -233,7 +218,6 @@ const styles = StyleSheet.create({
   },
   inlineHelp: { fontSize: 11, color: '#EF4444', marginBottom: 14 },
 
-  // Items List
   itemsContainer: { },
   itemRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: 12 },
   itemLabel: { fontSize: 11, color: '#6B7280', marginBottom: 6 },
@@ -243,14 +227,12 @@ const styles = StyleSheet.create({
   },
   deleteItemBtn: { marginLeft: 8, marginBottom: 12, padding: 4 },
 
-  // Add Item Button
   addItemBtn: { 
     backgroundColor: '#E0E7FF', borderRadius: 8, height: 48, 
     flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 8 
   },
   addItemText: { color: '#34339A', fontWeight: '600', fontSize: 15, marginLeft: 6 },
 
-  // Add Box Button (Global)
   addBoxBtn: { 
     backgroundColor: '#ed2624', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', 
     height: 54, borderRadius: 12, marginTop: 8 

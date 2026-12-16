@@ -58,8 +58,6 @@ export default function EditProfileScreen() {
     try {
       const response = await updateProfile({ name, email });
       const updated = response.data?.user || response.data?.data || {};
-      // Merge into the existing user so role / branch are never lost.
-      // (The old code nested it under `user`, which hid the role and removed Edit rights.)
       setUserFromApi({ ...userData, name, email, ...(updated && updated.id ? updated : {}) });
       Alert.alert('Success', 'Profile updated successfully');
       navigation.goBack();

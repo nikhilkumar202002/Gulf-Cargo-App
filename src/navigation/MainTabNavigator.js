@@ -3,9 +3,8 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Platform, View, StyleSheet, Animated } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import colors from '../styles/colors'; // Brand colors: primary (#ed2624) and secondary (#283891)
+import colors from '../styles/colors';
 
-// Screens
 import DashboardScreen from '../screens/DashboardScreen';
 import CargoScreen from '../screens/CargoScreen';
 import SettingScreen from '../screens/SettingScreen';
@@ -14,7 +13,6 @@ import PartiesScreen from '../screens/PartiesScreen';
 
 const Tab = createBottomTabNavigator();
 
-// Custom component to handle the smooth spring animation
 const AnimatedTabIcon = ({ iconName, focused, IconComponent = Ionicons, isPrimary = false }) => {
   const scaleValue = useRef(new Animated.Value(focused ? 1 : 0)).current;
 
@@ -23,7 +21,7 @@ const AnimatedTabIcon = ({ iconName, focused, IconComponent = Ionicons, isPrimar
       toValue: focused ? 1 : 0,
       useNativeDriver: true,
       friction: 5,
-      tension: 50, // Adjust for a bouncier or stiffer animation
+      tension: 50,
     }).start();
   }, [focused]);
 
@@ -38,7 +36,6 @@ const AnimatedTabIcon = ({ iconName, focused, IconComponent = Ionicons, isPrimar
           },
         ]}
       />
-      {/* Render the Icon */}
       <IconComponent 
         name={iconName} 
         size={isPrimary ? 25 : 22} 
@@ -68,7 +65,6 @@ export default function MainTabNavigator() {
           let IconComponent = Ionicons;
           let isPrimary = false;
           
-          // Map routes to their respective Ionicons
           if (route.name === 'Home') {
             iconName = 'home-outline';
           } else if (route.name === 'Customers') {

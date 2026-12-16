@@ -33,9 +33,6 @@ export default function ChangePasswordScreen() {
       return;
     }
 
-    // There is no password-change endpoint in the API yet. Previously this screen
-    // reported "Password changed successfully" without changing anything, so users
-    // believed their password had changed. Be honest until the endpoint exists.
     Alert.alert(
       'Not available yet',
       'Password changes are not available in the app yet. Please ask your administrator to reset your password.'

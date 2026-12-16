@@ -23,10 +23,8 @@ export default function EditSenderScreen() {
   const insets = useSafeAreaInsets();
   const { userData } = useUser();
 
-  // --- MASTER DATA ---
   const [phoneCodes, setPhoneCodes] = useState([]);
   const [docTypes, setDocTypes] = useState([]);
-  // --- LOADING STATES ---
   const [fetching, setFetching] = useState(true);
   const [saving, setSaving] = useState(false);
   const [modalType, setModalType] = useState(null);
@@ -102,8 +100,6 @@ export default function EditSenderScreen() {
      }
      setSaving(true);
      try {
-        // Plain JSON: PHP/Laravel does not parse multipart bodies on PATCH, so the
-        // old FormData request reached the server with empty fields.
         const payload = {
           name: String(form.name).trim(),
           email: String(form.email || '').trim(),
@@ -111,7 +107,7 @@ export default function EditSenderScreen() {
           contact_number: String(form.contact_number || '').trim(),
           whatsapp_code: form.whatsapp_code || '+966',
           whatsapp_number: String(form.whatsapp_number || '').trim(),
-          customer_type_id: 1, // Sender
+          customer_type_id: 1,
           city: String(form.city || '').trim(),
           document_type_id: form.document_type_id || null,
           document_id: String(form.document_id || '').trim(),
@@ -162,7 +158,6 @@ export default function EditSenderScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex:1, backgroundColor:'#f8f9ff'}}>
-        {/* HEADER */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <MaterialCommunityIcons name="arrow-left" size={24} color="#000" />
@@ -172,18 +167,15 @@ export default function EditSenderScreen() {
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, isLandscape && styles.scrollContentLandscape]}>
-            {/* SECTION 1: PERSONAL DETAILS */}
             <View style={styles.card}>
                 {renderSectionHeader(1, "Personal Details")}
                 <View style={styles.cardContent}>
-                    {/* FULL NAME */}
                     <View style={{marginBottom: 15}}>
                         <Text style={styles.label}>Full Name <Text style={{color:'red'}}>*</Text></Text>
                         <TextInput value={form.name} onChangeText={t => setForm({...form, name: t})} style={styles.input} placeholder="MOHD QAMARUDDIN"/>
                     </View>
                     
                     <View style={isLandscape ? styles.twoColumnLayout : {}}>
-                        {/* CONTACT NUMBER */}
                         <View style={[isLandscape ? {flex: 1, marginRight: 8} : {marginBottom: 15}]}>
                             <Text style={styles.label}>Contact Number</Text>
                             <View style={{flexDirection: 'row', gap: 8}}>
@@ -192,7 +184,6 @@ export default function EditSenderScreen() {
                             </View>
                         </View>
 
-                        {/* WHATSAPP NUMBER */}
                         <View style={[isLandscape ? {flex: 1, marginLeft: 8} : {marginBottom: 15}]}>
                             <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5}}>
                                 <Text style={styles.label}>WhatsApp Number</Text>
@@ -208,7 +199,6 @@ export default function EditSenderScreen() {
                         </View>
                     </View>
 
-                    {/* CITY */}
                     <View style={{marginBottom: 15}}>
                         <Text style={styles.label}>City</Text>
                         <TextInput value={form.city} onChangeText={t => setForm({...form, city: t})} style={styles.input} placeholder="City"/>
@@ -216,7 +206,6 @@ export default function EditSenderScreen() {
                 </View>
             </View>
 
-            {/* SECTION 2: DOCUMENTS */}
             <View style={styles.card}>
                 {renderSectionHeader(2, "Documents")}
                 <View style={styles.cardContent}>

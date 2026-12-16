@@ -1,6 +1,3 @@
-// Turns any axios / network error into one human-readable message.
-// Laravel validation errors (422) come back as { message, errors: { field: [msgs] } };
-// the first field message is far more useful to the user than the generic one.
 export const getApiErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
   if (!error) return fallback;
 

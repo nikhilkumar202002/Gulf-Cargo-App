@@ -8,10 +8,8 @@ export default function MainLayout() {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" translucent={false} />
-      {/* Header */}
       <Header />
       
-      {/* Content Area - MainTabNavigator (includes footer/tabs) */}
       <View style={styles.contentContainer}>
         <MainTabNavigator />
       </View>

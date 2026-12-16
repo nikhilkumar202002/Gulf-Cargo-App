@@ -31,11 +31,9 @@ export default function CargoDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Refetch on every focus so edits (web app or edit screen) show on return.
   useFocusEffect(
     useCallback(() => {
       fetchFullDetails();
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id])
   );
 
@@ -47,8 +45,6 @@ export default function CargoDetailsScreen() {
       if (!cargoData || !cargoData.id) throw new Error('Cargo not found.');
       setCargo(cargoData);
 
-      // Inline party data first, then upgrade to the full records. allSettled:
-      // one missing party must not hide the whole bill (it used to show an error).
       const senderId = relationIdOf(cargoData.sender_id, cargoData.sender);
       const receiverId = relationIdOf(cargoData.receiver_id, cargoData.receiver);
       setSenderFull(cargoData.sender && typeof cargoData.sender === 'object' ? cargoData.sender : null);
@@ -78,7 +74,6 @@ export default function CargoDetailsScreen() {
   );
 
   const PartyInfo = ({ title, party, fallbackName }) => {
-    // Joining Address and City for "Full Details" view
     const address = [party?.address, party?.city].filter(Boolean).join(', ') || 'Address not available';
     return (
         <View style={styles.partyBox}>
@@ -138,14 +133,12 @@ export default function CargoDetailsScreen() {
         </View>
       ) : (
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* 1. PARTIES DETAILS (Full Details) */}
         <DetailSection title="Parties Details" icon="account-group">
           <PartyInfo title="Sender" party={senderFull} fallbackName={cargo?.sender_name} />
           <View style={styles.divider} />
           <PartyInfo title="Receiver" party={receiverFull} fallbackName={cargo?.receiver_name} />
         </DetailSection>
 
-        {/* 2. SHIPMENT INFO */}
         <DetailSection title="Shipment Details" icon="truck-delivery">
             <View style={styles.infoGrid}>
                 <View style={styles.infoItem}><Text style={styles.infoLabel}>Method</Text><Text style={styles.infoVal}>{labelOf(cargo?.shipping_method, '-')}</Text></View>
@@ -155,7 +148,6 @@ export default function CargoDetailsScreen() {
             </View>
         </DetailSection>
 
-        {/* 3. AMOUNT VIEW (Subtotal, Bill Total, Net Total Only) */}
         <DetailSection title="Amount View" icon="cash-multiple">
           <AmountRow label="Subtotal" value={cargo?.total_cost} />
           <AmountRow label="Bill Total" value={cargo?.bill_charges} />
