@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CHARGE_ROWS, computeCharges, sumBoxWeights } from '../../../utils/cargoCharges';
-import { View, Text, StyleSheet, TextInput, ScrollView, Platform, Switch } from 'react-native';
+import { View, Text, StyleSheet, TextInput, ScrollView, Platform } from 'react-native';
 import colors from '../../../styles/colors';
 
 export default function Step5Charges({ data, update }) {
@@ -38,27 +38,6 @@ export default function Step5Charges({ data, update }) {
     const qtyKey = `quantity_${item.key}`;
     const rateKey = `unit_rate_${item.key}`;
     const amountKey = `amount_${item.key}`;
-
-    if (item.isVat) {
-      const vatOn = data.vat_enabled === true;
-      return (
-        <View key={item.key} style={styles.rowContainer}>
-          <Text style={styles.rowLabel} numberOfLines={2}>{item.label}</Text>
-          <View style={styles.vatSwitchCol}>
-            <Text style={styles.vatSwitchText}>{vatOn ? 'Applied' : 'Not applied'}</Text>
-            <Switch
-              value={vatOn}
-              onValueChange={(v) => update('vat_enabled', v)}
-              trackColor={{ false: '#E5E7EB', true: colors.primary }}
-              thumbColor="#fff"
-            />
-          </View>
-          <View style={styles.colAmount}>
-            <Text style={styles.amountText}>{charges[amountKey]}</Text>
-          </View>
-        </View>
-      );
-    }
 
     return (
       <View key={item.key} style={[styles.rowContainer, item.isDeduction && styles.deductionRow]}>
@@ -192,8 +171,6 @@ const styles = StyleSheet.create({
   colQty: { width: 50, alignItems: 'center' },
   colRate: { width: 70, alignItems: 'center', marginLeft: 8 },
   colAmount: { width: 60, alignItems: 'flex-end', marginLeft: 4 },
-  vatSwitchCol: { width: 128, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
-  vatSwitchText: { fontSize: 11, color: '#6B7280', marginRight: 6 },
 
   rowContainer: { 
     flexDirection: 'row', 

@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   TextInput,
   Modal,
-  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute, useNavigation } from '@react-navigation/native';
@@ -155,7 +154,7 @@ const buildForm = (cargo, lookups) => {
     time: toTimeInput(cargo.time) || '00:00',
     lrl_tracking_code: String(cargo.lrl_tracking_code || ''),
     special_remarks: String(cargo.special_remarks || ''),
-    vat_enabled: toNumber(cargo.vat_cost) > 0,
+    vat_percentage: cargo.vat_percentage,
   };
   CHARGE_ROWS.forEach(({ key }) => {
     const qty = cargo[`quantity_${key}`];
@@ -173,6 +172,7 @@ const buildForm = (cargo, lookups) => {
 
     if (weight > 0 && totalCost) form.unit_rate_total_weight = String(Number((totalCost / weight).toFixed(6)));
     if (billCharges) form.carried_bill_charges = String(billCharges);
+    if (vatCost) { form.quantity_vat_amount = '1'; form.unit_rate_vat_amount = String(vatCost); }
     if (discount > 0) { form.quantity_discount = '1'; form.unit_rate_discount = String(discount); }
   }
   return form;
@@ -380,9 +380,9 @@ export default function CargoEditScreen() {
         items: flatItems,
         box_weight: boxWeightsObj,
       };
+      if (hasValue(formData.vat_percentage)) payload.vat_percentage = toNumber(formData.vat_percentage);
 
-      CHARGE_ROWS.forEach(({ key, readOnlyQty, isVat }) => {
-        if (isVat) return;
+      CHARGE_ROWS.forEach(({ key, readOnlyQty }) => {
         if (!readOnlyQty) payload[`quantity_${key}`] = toNumber(formData[`quantity_${key}`]);
         payload[`unit_rate_${key}`] = toNumber(formData[`unit_rate_${key}`]);
       });
@@ -441,27 +441,6 @@ export default function CargoEditScreen() {
     const qtyKey = `quantity_${item.key}`;
     const rateKey = `unit_rate_${item.key}`;
     const amountKey = `amount_${item.key}`;
-
-    if (item.isVat) {
-      const vatOn = formData.vat_enabled === true;
-      return (
-        <View key={item.key} style={styles.chargeRowContainer}>
-          <Text style={styles.chargeRowLabel} numberOfLines={2}>{item.label}</Text>
-          <View style={styles.vatSwitchCol}>
-            <Text style={styles.vatSwitchText}>{vatOn ? 'Applied' : 'Not applied'}</Text>
-            <Switch
-              value={vatOn}
-              onValueChange={(v) => setField('vat_enabled', v)}
-              trackColor={{ false: '#E5E7EB', true: colors.primary }}
-              thumbColor="#fff"
-            />
-          </View>
-          <View style={styles.colAmount}>
-            <Text style={styles.chargeAmountText}>{formatNumericDisplay(charges[amountKey])}</Text>
-          </View>
-        </View>
-      );
-    }
 
     return (
       <View key={item.key} style={styles.chargeRowContainer}>
@@ -865,7 +844,7 @@ export default function CargoEditScreen() {
           <SectionHeader title="Charges & Fees" icon="calculator" />
           {cargo && !hasChargeBreakdown(cargo) ? (
             <Text style={{ color: '#92400E', backgroundColor: '#FFFBEB', borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 12 }}>
-              This bill only has totals saved, so they were loaded as the freight rate per kg. VAT is switched on if the bill had VAT, and is recalculated at 15%. Its existing bill charges are kept as they are. The net total is unchanged until you edit a value.
+              This bill only has totals saved, so they were loaded as the freight rate per kg and VAT. Its existing bill charges are kept as they are. The net total is unchanged until you edit a value.
             </Text>
           ) : null}
           
@@ -1401,8 +1380,6 @@ const styles = StyleSheet.create({
   colQty: { width: 50, alignItems: 'center' },
   colRate: { width: 70, alignItems: 'center', marginLeft: 8 },
   colAmount: { width: 60, alignItems: 'flex-end', marginLeft: 4 },
-  vatSwitchCol: { width: 128, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
-  vatSwitchText: { fontSize: 11, color: '#6B7280', marginRight: 6, fontFamily: 'InstrumentSans-Regular' },
   chargeRowContainer: { 
     flexDirection: 'row', 
     alignItems: 'center', 

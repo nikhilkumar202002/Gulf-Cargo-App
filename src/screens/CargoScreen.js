@@ -54,7 +54,7 @@ export default function CargoScreen() {
     time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
     collected_by_id: '', name_id: userId, lrl_tracking_code: '', delivery_type_id: '',
     special_remarks: '',
-    total_cost: 0, bill_charges: 0, vat_enabled: false, vat_percentage: 0, vat_cost: 0, 
+    total_cost: 0, bill_charges: 0, vat_percentage: 15.0, vat_cost: 0, 
     net_total: 0, total_amount: 0, total_weight: 0,
     
     quantity_total_weight: 0, unit_rate_total_weight: 0, amount_total_weight: 0,
@@ -123,6 +123,7 @@ export default function CargoScreen() {
       box_weight: boxWeightArr,
       no_of_boxes: formData.boxes.length,
       no_of_pieces: formData.boxes.length,
+      vat_percentage: toNumber(formData.vat_percentage).toFixed(2),
       items: formData.boxes.flatMap((box, boxIndex) => 
         box.items.map((item, itemIndex) => ({
           slno: itemIndex + 1,
