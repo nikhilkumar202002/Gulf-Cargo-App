@@ -13,12 +13,15 @@ import {
 import BottomSheetSelect from './cargo_wizard/components/BottomSheetSelect';
 import colors from '../styles/colors'; 
 import SkeletonLoader from '../components/SkeletonLoader';
+import { useUser } from '../context/UserContext';
+import { getApiErrorMessage } from '../utils/apiError';
 
 export default function EditSenderScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const { id } = route.params;
   const insets = useSafeAreaInsets();
+  const { userData } = useUser();
 
   // --- MASTER DATA ---
   const [phoneCodes, setPhoneCodes] = useState([]);
@@ -72,20 +75,20 @@ export default function EditSenderScreen() {
         name: party.name || '',
         email: party.email || '',
         contact_code: party.contact_code || '+966',
-        contact_number: party.contact_number || '',
+        contact_number: String(party.contact_number || ''),
         whatsapp_code: party.whatsapp_code || '+966',
-        whatsapp_number: party.whatsapp_number || '',
+        whatsapp_number: String(party.whatsapp_number || ''),
         use_same_number: false,
         customer_type_id: party.customer_type_id || 1,
         city: party.city || '',
-        document_type_id: party.document_type_id,
-        document_type_name: party.document_type?.name,
+        document_type_id: party.document_type_id || '',
+        document_type_name: party.document_type?.document_name || party.document_type?.name || party.document_type_name || '',
         document_id: party.document_id || '',
         document_file: null
       });
 
     } catch(e) {
-      Alert.alert("Error", "Failed to load sender details");
+      Alert.alert("Error", getApiErrorMessage(e, "Failed to load sender details"));
       navigation.goBack();
     } finally {
       setFetching(false);
@@ -93,32 +96,37 @@ export default function EditSenderScreen() {
   };
 
   const handleSubmit = async () => {
+     if (!String(form.name || '').trim()) return Alert.alert("Required", "Full name is required");
+     if (!String(form.contact_number || '').trim() && !String(form.whatsapp_number || '').trim()) {
+        return Alert.alert("Required", "Enter a contact or WhatsApp number");
+     }
      setSaving(true);
      try {
-        const formData = new FormData();
+        // Plain JSON: PHP/Laravel does not parse multipart bodies on PATCH, so the
+        // old FormData request reached the server with empty fields.
+        const payload = {
+          name: String(form.name).trim(),
+          email: String(form.email || '').trim(),
+          contact_code: form.contact_code || '+966',
+          contact_number: String(form.contact_number || '').trim(),
+          whatsapp_code: form.whatsapp_code || '+966',
+          whatsapp_number: String(form.whatsapp_number || '').trim(),
+          customer_type_id: 1, // Sender
+          city: String(form.city || '').trim(),
+          document_type_id: form.document_type_id || null,
+          document_id: String(form.document_id || '').trim(),
+        };
         
-        // Only append essential fields for sender update
-        formData.append('name', form.name || '');
-        formData.append('email', form.email || '');
-        formData.append('contact_code', form.contact_code || '+966');
-        formData.append('contact_number', form.contact_number || '');
-        formData.append('whatsapp_code', form.whatsapp_code || '+966');
-        formData.append('whatsapp_number', form.whatsapp_number || '');
-        formData.append('customer_type_id', 1); // Sender
-        formData.append('city', form.city || '');
-        formData.append('document_type_id', form.document_type_id || '');
-        formData.append('document_id', form.document_id || '');
+        const response = await updateParty(id, payload);
         
-        const response = await updateParty(id, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-        
-        if(response.data.success || response.status === 200) {
+        if (response.data?.success !== false) {
             Alert.alert("Success", "Sender updated successfully", [{ text: "OK", onPress: () => navigation.goBack() }]);
         } else {
-            Alert.alert("Error", response.data.message || "Update failed");
+            Alert.alert("Error", response.data?.message || "Update failed");
         }
 
      } catch(e) {
-        Alert.alert("Error", "Failed to update sender: " + (e.response?.data?.message || e.message));
+        Alert.alert("Error", getApiErrorMessage(e, "Failed to update sender"));
      } finally {
         setSaving(false);
      }
@@ -221,17 +229,6 @@ export default function EditSenderScreen() {
                         </View>
                     </View>
                     
-                    <View style={{marginTop: 10}}>
-                        <Text style={styles.label}>Upload File</Text>
-                        <TouchableOpacity style={styles.uploadBtn}>
-                            <View style={{flexDirection:'row', alignItems:'center', gap: 8}}>
-                                <View style={styles.chooseFileBtn}>
-                                    <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>Choose Files</Text>
-                                </View>
-                                <Text style={{color: '#999', fontSize: 12}}>No file chosen</Text>
-                            </View>
-                        </TouchableOpacity>
-                    </View>
                 </View>
             </View>
             
@@ -240,7 +237,7 @@ export default function EditSenderScreen() {
             </TouchableOpacity>
 
             <View style={styles.footerInfo}>
-                <Text style={styles.footerText}>Branch: GULF CARGO KSA RIYADH</Text>
+                <Text style={styles.footerText}>Branch: {(userData?.branchName || 'Gulf Cargo').toUpperCase()}</Text>
             </View>
         </ScrollView>
 

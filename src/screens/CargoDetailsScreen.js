@@ -1,14 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, ActivityIndicator, 
-  TouchableOpacity, Alert 
+  TouchableOpacity 
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRoute, useNavigation } from '@react-navigation/native';
+import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getCargoDetails } from '../services/cargoService';
 import { getPartyDetails } from '../services/partiesServices';
-import { useUser } from '../context/UserContext';
+import { useUser, getPermissions } from '../context/UserContext';
+import { getApiErrorMessage } from '../utils/apiError';
+import { labelOf, idOf } from '../utils/format';
+import { toNumber } from '../utils/cargoCharges';
+
+const relationIdOf = (idField, relation) =>
+  idOf(idField, relation && typeof relation === 'object' ? relation : null);
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
 
@@ -17,54 +23,45 @@ export default function CargoDetailsScreen() {
   const navigation = useNavigation();
   const { id } = route.params;
   const { userData } = useUser();
-  const currentUser = userData?.user || userData || {};
-  const currentRoleName = String(
-    currentUser.role?.name || currentUser.role || currentUser.role_name || ''
-  ).toLowerCase().trim();
-  const currentRoleId = Number(currentUser.role_id || currentUser.role?.id || userData?.role_id);
-  
-  const isStaffRole =
-    currentRoleName === 'staff' ||
-    currentRoleName.includes('staff') ||
-    currentRoleName === 'collector' ||
-    currentRoleName === 'driver';
-
-  const canEditCargo =
-    !isStaffRole &&
-    (currentRoleName === 'admin' ||
-      currentRoleName === 'super admin' ||
-      currentRoleName === 'superadmin' ||
-      currentRoleName === 'super_admin' ||
-      currentRoleName === 'administrator' ||
-      currentRoleId === 1);
+  const { canEditCargo } = getPermissions(userData);
   
   const [cargo, setCargo] = useState(null);
   const [senderFull, setSenderFull] = useState(null);
   const [receiverFull, setReceiverFull] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    fetchFullDetails();
-  }, [id]);
+  // Refetch on every focus so edits (web app or edit screen) show on return.
+  useFocusEffect(
+    useCallback(() => {
+      fetchFullDetails();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id])
+  );
 
   const fetchFullDetails = async () => {
     try {
-      // 1. Fetch Cargo Details from your provided API response structure
+      setError(null);
       const cargoRes = await getCargoDetails(id);
-      const cargoData = cargoRes.data.cargo || cargoRes.data.data || cargoRes.data;
+      const cargoData = cargoRes.data?.cargo || cargoRes.data?.data || cargoRes.data;
+      if (!cargoData || !cargoData.id) throw new Error('Cargo not found.');
       setCargo(cargoData);
 
-      // 2. Fetch Full Party Details using the IDs from the response (sender_id: 20, receiver_id: 34)
-      if (cargoData.sender_id || cargoData.receiver_id) {
-          const [sRes, rRes] = await Promise.all([
-              getPartyDetails(cargoData.sender_id),
-              getPartyDetails(cargoData.receiver_id)
-          ]);
-          setSenderFull(sRes.data.data || sRes.data);
-          setReceiverFull(rRes.data.data || rRes.data);
-      }
-    } catch (error) {
-      Alert.alert("Error", "Could not load full cargo details.");
+      // Inline party data first, then upgrade to the full records. allSettled:
+      // one missing party must not hide the whole bill (it used to show an error).
+      const senderId = relationIdOf(cargoData.sender_id, cargoData.sender);
+      const receiverId = relationIdOf(cargoData.receiver_id, cargoData.receiver);
+      setSenderFull(cargoData.sender && typeof cargoData.sender === 'object' ? cargoData.sender : null);
+      setReceiverFull(cargoData.receiver && typeof cargoData.receiver === 'object' ? cargoData.receiver : null);
+
+      const [sRes, rRes] = await Promise.allSettled([
+        senderId ? getPartyDetails(senderId) : Promise.reject(new Error('no sender')),
+        receiverId ? getPartyDetails(receiverId) : Promise.reject(new Error('no receiver')),
+      ]);
+      if (sRes.status === 'fulfilled') setSenderFull(sRes.value.data?.data || sRes.value.data);
+      if (rRes.status === 'fulfilled') setReceiverFull(rRes.value.data?.data || rRes.value.data);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load cargo details.'));
     } finally {
       setLoading(false);
     }
@@ -86,7 +83,7 @@ export default function CargoDetailsScreen() {
     return (
         <View style={styles.partyBox}>
             <Text style={styles.partyRole}>{title}</Text>
-            <Text style={styles.partyName}>{party?.name || fallbackName}</Text>
+            <Text style={styles.partyName}>{party?.name || fallbackName || 'N/A'}</Text>
             <Text style={styles.partySubText}>ID: {party?.id || 'N/A'}</Text>
             <View style={styles.detailRow}>
                 <MaterialCommunityIcons name="phone" size={14} color="#64748B" />
@@ -104,7 +101,7 @@ export default function CargoDetailsScreen() {
     <View style={[styles.amountRow, isTotal && styles.netTotalContainer]}>
       <Text style={[styles.amountLabel, isTotal && styles.netTotalLabel]}>{label}</Text>
       <Text style={[styles.amountValue, isTotal && styles.netTotalValue]}>
-        {parseFloat(value || 0).toFixed(2)} SAR
+        {toNumber(value).toFixed(2)} SAR
       </Text>
     </View>
   );
@@ -123,14 +120,23 @@ export default function CargoDetailsScreen() {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={28} color="#333" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Booking {cargo?.booking_no}</Text>
-        {canEditCargo ? (
+        <Text style={styles.headerTitle} numberOfLines={1}>Booking {cargo?.booking_no || ''}</Text>
+        {canEditCargo && cargo ? (
           <TouchableOpacity onPress={() => navigation.navigate('CargoEdit', { id })}>
             <MaterialCommunityIcons name="pencil" size={24} color={colors.primary} />
           </TouchableOpacity>
         ) : <View style={{ width: 24 }} />}
       </View>
 
+      {error && !cargo ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <MaterialCommunityIcons name="alert-circle-outline" size={44} color="#EF4444" />
+          <Text style={{ marginTop: 10, color: '#475569', textAlign: 'center' }}>{error}</Text>
+          <TouchableOpacity onPress={() => { setLoading(true); fetchFullDetails(); }} style={{ marginTop: 14 }}>
+            <Text style={{ color: colors.primary, fontWeight: '700' }}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* 1. PARTIES DETAILS (Full Details) */}
         <DetailSection title="Parties Details" icon="account-group">
@@ -142,10 +148,10 @@ export default function CargoDetailsScreen() {
         {/* 2. SHIPMENT INFO */}
         <DetailSection title="Shipment Details" icon="truck-delivery">
             <View style={styles.infoGrid}>
-                <View style={styles.infoItem}><Text style={styles.infoLabel}>Method</Text><Text style={styles.infoVal}>{cargo?.shipping_method}</Text></View>
-                <View style={styles.infoItem}><Text style={styles.infoLabel}>Type</Text><Text style={styles.infoVal}>{cargo?.delivery_type}</Text></View>
-                <View style={styles.infoItem}><Text style={styles.infoLabel}>Weight</Text><Text style={styles.infoVal}>{cargo?.total_weight} kg</Text></View>
-                <View style={styles.infoItem}><Text style={styles.infoLabel}>Status</Text><Text style={[styles.infoVal, {color: 'green'}]}>{cargo?.status}</Text></View>
+                <View style={styles.infoItem}><Text style={styles.infoLabel}>Method</Text><Text style={styles.infoVal}>{labelOf(cargo?.shipping_method, '-')}</Text></View>
+                <View style={styles.infoItem}><Text style={styles.infoLabel}>Type</Text><Text style={styles.infoVal}>{labelOf(cargo?.delivery_type, '-')}</Text></View>
+                <View style={styles.infoItem}><Text style={styles.infoLabel}>Weight</Text><Text style={styles.infoVal}>{toNumber(cargo?.total_weight).toFixed(2)} kg</Text></View>
+                <View style={styles.infoItem}><Text style={styles.infoLabel}>Status</Text><Text style={[styles.infoVal, {color: 'green'}]}>{labelOf(cargo?.status, '-')}</Text></View>
             </View>
         </DetailSection>
 
@@ -158,6 +164,7 @@ export default function CargoDetailsScreen() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

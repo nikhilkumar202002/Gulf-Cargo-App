@@ -276,7 +276,7 @@ export default function Step2Parties({ data, update }) {
             <View style={{ flex: 1 }}>
               <CreatePartyForm 
                 type={viewMode === 'create_sender' ? 'sender' : 'receiver'}
-                branchId={userData?.user?.branch_id || userData?.branch_id}
+                branchId={data.branch_id || userData?.branch_id}
                 onCancel={() => setViewMode('list')}
                 onSuccess={(newParty) => {
                   if (viewMode === 'create_sender') {

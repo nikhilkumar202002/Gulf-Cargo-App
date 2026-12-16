@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { 
   View, Text, TouchableOpacity, StyleSheet, Alert, 
   ActivityIndicator, KeyboardAvoidingView, Platform, StatusBar, ScrollView 
@@ -9,6 +9,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useUser } from '../context/UserContext';
 import { createCargo, getNextInvoiceNumber } from '../services/cargoService';
 import { useNavigation } from '@react-navigation/native';
+import { computeCharges, sumBoxWeights, toNumber } from '../utils/cargoCharges';
+import { formatLocalDate } from '../utils/format';
+import { getApiErrorMessage } from '../utils/apiError';
 
 // --- IMPORT STEPS ---
 import Step1Collection from './cargo_wizard/steps/Step1Collection';
@@ -18,25 +21,39 @@ import Step4Items from './cargo_wizard/steps/Step4Items';
 import Step5Charges from './cargo_wizard/steps/Step5Charges';
 import Step6Review from './cargo_wizard/steps/Step6Review';
 
+const REQUIRED_FIELDS = {
+  branch_id: 'Branch',
+  sender_id: 'Sender',
+  receiver_id: 'Receiver',
+  collected_by_id: 'Collected by',
+  shipping_method_id: 'Shipment method',
+  payment_method_id: 'Payment method',
+};
+
 export default function CargoScreen() {
   const navigation = useNavigation();
   const { userData } = useUser();
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const submittingRef = useRef(false);
   const totalSteps = 6;
   const stepTitles = ['Cargo Items', 'Parties', 'Shipment', 'Charges', 'Collection', 'Review'];
+
+  const branchId = userData?.branch_id || '';
+  const branchName = userData?.branchName || '';
+  const userId = userData?.id || '';
 
   useLayoutEffect(() => {
     StatusBar.setHidden(false, 'slide');
   }, []);
 
-  const getInitialState = () => ({
-    branch_id: '', branch_name: '', booking_no: '', sender_id: '', receiver_id: '',
+  const getInitialState = useCallback(() => ({
+    branch_id: branchId, branch_name: branchName, booking_no: '', sender_id: '', receiver_id: '',
     shipping_method_id: '', payment_method_id: '', status_id: 1,
     date: new Date(),
     time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-    collected_by_id: '', name_id: '', lrl_tracking_code: '', delivery_type_id: '',
+    collected_by_id: '', name_id: userId, lrl_tracking_code: '', delivery_type_id: '',
     special_remarks: '',
     total_cost: 0, bill_charges: 0, vat_percentage: 15.0, vat_cost: 0, 
     net_total: 0, total_amount: 0, total_weight: 0,
@@ -47,212 +64,116 @@ export default function CargoScreen() {
     quantity_additional_packing_charge: 0, unit_rate_additional_packing_charge: 0, amount_additional_packing_charge: 0,
     quantity_insurance: 0, unit_rate_insurance: 0, amount_insurance: 0,
     quantity_awb_fee: 1, unit_rate_awb_fee: 0, amount_awb_fee: 0,
-    quantity_vat_amount: 1, unit_rate_vat_amount: 0, amount_vat_amount: 0,
+    // VAT uses the same *_vat keys as the Charges step, the edit screen and the API.
+    // (It used to be *_vat_amount here, so the submitted VAT could differ from the screen.)
+    quantity_vat: 1, unit_rate_vat: 0, amount_vat: 0,
     quantity_volume_weight: 0, unit_rate_volume_weight: 0, amount_volume_weight: 0,
     quantity_discount: 0, unit_rate_discount: 0, amount_discount: 0,
     quantity_other_charges: 0, unit_rate_other_charges: 0, amount_other_charges: 0,
     
     boxes: [{ weight: '', items: [{ name: '', qty: '1', weight: '' }] }], no_of_pieces: 0, sender: null, receiver: null, collected_by: null 
-  });
+  }), [branchId, branchName, userId]);
 
-  const [formData, setFormData] = useState(getInitialState());
+  const [formData, setFormData] = useState(getInitialState);
 
-  const loadNextInvoiceNumber = async (branchId) => {
-    if (!branchId) return;
+  const loadNextInvoiceNumber = useCallback(async (bId) => {
+    if (!bId) return;
 
     setInvoiceLoading(true);
     try {
-      const nextInvoiceNumber = await getNextInvoiceNumber(branchId);
-      if (nextInvoiceNumber) {
-        setFormData(prev => ({ ...prev, booking_no: nextInvoiceNumber }));
-      }
+      const nextInvoiceNumber = await getNextInvoiceNumber(bId);
+      setFormData(prev => ({ ...prev, booking_no: nextInvoiceNumber || prev.booking_no }));
     } catch (error) {
-      setFormData(prev => ({ ...prev, booking_no: '' }));
+      // Leave the number empty; the server can still assign one.
     } finally {
       setInvoiceLoading(false);
     }
-  };
+  }, []);
 
+  // Keep branch / user in sync when the profile loads, WITHOUT wiping the form.
   useEffect(() => {
-    if (userData) {
-        const userObj = userData.user || userData;
-        const bId = userData.branch_id || userObj.branch?.id || userObj.branch_id;
-        const bName = userData.branchName || userObj.branch?.name || userObj.branch_name;
-        
-        if (bId) {
-            setFormData(prev => ({ ...prev, branch_id: bId, branch_name: bName, name_id: userObj.id || userData.id }));
-            loadNextInvoiceNumber(bId);
-        }
-    }
-  }, [userData]);
+    setFormData(prev => ({ ...prev, branch_id: branchId, branch_name: branchName, name_id: userId }));
+  }, [branchId, branchName, userId]);
 
+  // On focus only refresh the suggested invoice number (others may have created bills).
+  // The old code reset the whole form here, so switching tabs mid-bill lost everything.
   useFocusEffect(
-    React.useCallback(() => {
-      // Reset form and step when screen comes into focus
-      setCurrentStep(1);
-      const userObj = userData?.user || userData;
-      const bId = userData?.branch_id || userObj?.branch?.id || userObj?.branch_id;
-      const bName = userData?.branchName || userObj?.branch?.name || userObj?.branch_name;
-      
-      setFormData({
-        ...getInitialState(),
-        branch_id: bId || '',
-        branch_name: bName || '',
-        name_id: userObj?.id || userData?.id || ''
-      });
-
-      loadNextInvoiceNumber(bId);
-    }, [userData])
+    useCallback(() => {
+      loadNextInvoiceNumber(branchId);
+    }, [branchId, loadNextInvoiceNumber])
   );
 
-  const updateFormData = (key, value) => setFormData(prev => ({ ...prev, [key]: value }));
+  const updateFormData = useCallback((key, value) => setFormData(prev => ({ ...prev, [key]: value })), []);
 
-  const calculateFinancials = () => {
-    const amount_total_weight = (formData.quantity_total_weight || 0) * (formData.unit_rate_total_weight || 0);
-    const amount_duty = (formData.quantity_duty || 0) * (formData.unit_rate_duty || 0);
-    const amount_packing_charge = (formData.quantity_packing_charge || 0) * (formData.unit_rate_packing_charge || 0);
-    const amount_additional_packing_charge = (formData.quantity_additional_packing_charge || 0) * (formData.unit_rate_additional_packing_charge || 0);
-    const amount_insurance = (formData.quantity_insurance || 0) * (formData.unit_rate_insurance || 0);
-    const amount_awb_fee = (formData.quantity_awb_fee || 0) * (formData.unit_rate_awb_fee || 0);
-    const amount_vat_amount = (parseFloat(formData.quantity_vat ?? formData.quantity_vat_amount ?? 0) || 0) * (parseFloat(formData.unit_rate_vat ?? formData.unit_rate_vat_amount ?? 0) || 0);
-    const amount_volume_weight = (formData.quantity_volume_weight || 0) * (formData.unit_rate_volume_weight || 0);
-    const amount_discount = (formData.quantity_discount || 0) * (formData.unit_rate_discount || 0);
-    const amount_other_charges = (formData.quantity_other_charges || 0) * (formData.unit_rate_other_charges || 0);
-
-    const totalWeight = formData.boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0);
-    const total_cost = amount_total_weight;
-    const bill_charges = amount_duty + amount_packing_charge + amount_additional_packing_charge + amount_insurance + amount_awb_fee + amount_volume_weight + amount_other_charges;
-    const net_total = total_cost + bill_charges + amount_vat_amount - amount_discount;
-    const vat_cost = amount_vat_amount;
-
-    setFormData(prev => ({
-      ...prev,
-      total_weight: totalWeight,
-      total_cost,
-      bill_charges,
-      net_total,
-      total_amount: net_total,
-      vat_cost,
-      amount_total_weight,
-      amount_duty,
-      amount_packing_charge,
-      amount_additional_packing_charge,
-      amount_insurance,
-      amount_awb_fee,
-      amount_vat_amount,
-      amount_volume_weight,
-      amount_discount,
-      amount_other_charges,
-    }));
+  const resetForm = () => {
+    setFormData(getInitialState());
+    setCurrentStep(1);
   };
 
-  useEffect(() => {
-    if (currentStep === 6) {
-      calculateFinancials();
-    }
-  }, [currentStep]);
-
   const handleSubmitInvoice = async () => {
-    // Calculate amounts
-    const amount_total_weight = (formData.quantity_total_weight || 0) * (formData.unit_rate_total_weight || 0);
-    const amount_duty = (formData.quantity_duty || 0) * (formData.unit_rate_duty || 0);
-    const amount_packing_charge = (formData.quantity_packing_charge || 0) * (formData.unit_rate_packing_charge || 0);
-    const amount_additional_packing_charge = (formData.quantity_additional_packing_charge || 0) * (formData.unit_rate_additional_packing_charge || 0);
-    const amount_insurance = (formData.quantity_insurance || 0) * (formData.unit_rate_insurance || 0);
-    const amount_awb_fee = (formData.quantity_awb_fee || 0) * (formData.unit_rate_awb_fee || 0);
-    const amount_vat_amount = (parseFloat(formData.quantity_vat ?? formData.quantity_vat_amount ?? 0) || 0) * (parseFloat(formData.unit_rate_vat ?? formData.unit_rate_vat_amount ?? 0) || 0);
-    const amount_volume_weight = (formData.quantity_volume_weight || 0) * (formData.unit_rate_volume_weight || 0);
-    const amount_discount = (formData.quantity_discount || 0) * (formData.unit_rate_discount || 0);
-    const amount_other_charges = (formData.quantity_other_charges || 0) * (formData.unit_rate_other_charges || 0);
+    if (submittingRef.current) return;
 
-    // Calculate totals
-    const totalWeight = formData.boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0);
-    const boxWeightArr = formData.boxes.map(box => parseFloat(box.weight || 0).toString());
-    const totalPieces = formData.boxes.length;
+    const totalWeight = sumBoxWeights(formData.boxes);
+    const charges = computeCharges({ ...formData, quantity_total_weight: totalWeight });
+    const boxWeightArr = formData.boxes.map(box => toNumber(box.weight).toString());
 
-    // total_cost is the box weight total cost
-    const total_cost = amount_total_weight;
-    // bill_charges is the sum of other charges
-    const bill_charges = amount_duty + amount_packing_charge + amount_additional_packing_charge + amount_insurance + amount_awb_fee + amount_volume_weight + amount_other_charges;
-    // vat_cost
-    const vat_cost = amount_vat_amount;
-    // net_total is total_cost + bill_charges + vat_cost - amount_discount
-    const net_total = total_cost + bill_charges + vat_cost - amount_discount;
-
-    // Format data for API
     const submitData = {
       ...formData,
+      ...charges,
       booking_no: formData.booking_no,
-      date: formData.date.toISOString().split('T')[0], // YYYY-MM-DD
+      date: formatLocalDate(formData.date) || formatLocalDate(new Date()), // YYYY-MM-DD, local
       sender_id: formData.sender?.id || formData.sender_id,
       receiver_id: formData.receiver?.id || formData.receiver_id,
       collected_by_id: formData.collected_by?.id || formData.collected_by_id,
-      // Ensure branch_id is set
-      branch_id: formData.branch_id || userData?.branch_id || userData?.user?.branch?.id,
-      // Add calculated fields
-      total_weight: parseFloat(totalWeight).toFixed(2),
+      branch_id: formData.branch_id || branchId,
+      total_weight: totalWeight.toFixed(2),
+      quantity_total_weight: totalWeight,
       box_weight: boxWeightArr,
-      no_of_pieces: totalPieces,
-      total_cost: parseFloat(total_cost).toFixed(2),
-      bill_charges: parseFloat(bill_charges).toFixed(2),
-      vat_percentage: parseFloat(formData.vat_percentage || 0).toFixed(2),
-      vat_cost: parseFloat(vat_cost).toFixed(2),
-      net_total: parseFloat(net_total).toFixed(2),
-      total_amount: parseFloat(net_total).toFixed(2),
-      // Update amounts
-      amount_total_weight: parseFloat(amount_total_weight).toFixed(2),
-      amount_duty: parseFloat(amount_duty).toFixed(2),
-      amount_packing_charge: parseFloat(amount_packing_charge).toFixed(2),
-      amount_additional_packing_charge: parseFloat(amount_additional_packing_charge).toFixed(2),
-      amount_insurance: parseFloat(amount_insurance).toFixed(2),
-      amount_awb_fee: parseFloat(amount_awb_fee).toFixed(2),
-      amount_vat_amount: parseFloat(amount_vat_amount).toFixed(2),
-      amount_volume_weight: parseFloat(amount_volume_weight).toFixed(2),
-      amount_discount: parseFloat(amount_discount).toFixed(2),
-      amount_other_charges: parseFloat(amount_other_charges).toFixed(2),
-      // Format items from boxes
+      no_of_boxes: formData.boxes.length,
+      no_of_pieces: formData.boxes.length,
+      vat_percentage: toNumber(formData.vat_percentage).toFixed(2),
+      // Legacy aliases of the VAT row, kept in case the API still reads them
+      quantity_vat_amount: formData.quantity_vat,
+      unit_rate_vat_amount: formData.unit_rate_vat,
+      amount_vat_amount: charges.amount_vat,
       items: formData.boxes.flatMap((box, boxIndex) => 
         box.items.map((item, itemIndex) => ({
           slno: itemIndex + 1,
           box_number: boxIndex + 1,
-          name: item.name || '',
-          piece_no: item.qty || 1,
-          weight: parseFloat(item.weight || 0).toFixed(2),
-          unit_price: parseFloat(item.unit_price || 0).toFixed(2),
-          total_price: parseFloat(item.total_price || 0).toFixed(2),
-          box_weight: parseFloat(box.weight || 0).toFixed(2)
+          name: String(item.name || '').trim(),
+          piece_no: toNumber(item.qty) || 1,
+          weight: toNumber(item.weight).toFixed(2),
+          unit_price: toNumber(item.unit_price).toFixed(2),
+          total_price: toNumber(item.total_price).toFixed(2),
+          box_weight: toNumber(box.weight).toFixed(2)
         }))
       ),
     };
     
-    // Pre-submit validation
-    const requiredFields = [
-      'branch_id', 'sender_id', 'receiver_id', 'collected_by_id', 
-      'shipping_method_id', 'payment_method_id'
-    ];
-    
-    const missingFields = requiredFields.filter(field => !submitData[field]);
-    
-    if (missingFields.length > 0) {
-      Alert.alert("Validation Error", `Please fill in: ${missingFields.join(', ')}`);
+    const missing = Object.keys(REQUIRED_FIELDS).filter(field => !submitData[field]);
+    if (missing.length > 0) {
+      Alert.alert("Missing information", `Please fill in: ${missing.map(f => REQUIRED_FIELDS[f]).join(', ')}`);
       return;
     }
     
+    submittingRef.current = true;
     setLoading(true);
-    
     try {
       const response = await createCargo(submitData);
-      if (response.status === 200 || response.status === 201) {
-        Alert.alert("Success", "Cargo created successfully!");
-        setFormData(getInitialState()); // Reset form to fresh state
-        navigation.navigate('History');
-      } else {
-        Alert.alert("Error", "Failed to create cargo");
+      if (response.data?.success === false) {
+        Alert.alert("Error", response.data?.message || "Failed to create cargo");
+        return;
       }
+      Alert.alert("Success", submitData.booking_no
+        ? `Cargo ${submitData.booking_no} created successfully!`
+        : "Cargo created successfully!");
+      resetForm();
+      loadNextInvoiceNumber(branchId);
+      navigation.navigate('History');
     } catch (error) {
-      const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || "Failed to create cargo";
-      Alert.alert("Error", errorMessage);
+      Alert.alert("Error", getApiErrorMessage(error, "Failed to create cargo"));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -264,7 +185,7 @@ export default function CargoScreen() {
       }
       for (let i = 0; i < formData.boxes.length; i++) {
         const box = formData.boxes[i];
-        if (!box.weight || parseFloat(box.weight) <= 0) {
+        if (toNumber(box.weight) <= 0) {
           return Alert.alert("Required", `Please enter a valid weight for Box ${i + 1}`);
         }
         if (!box.items || box.items.length === 0) {
@@ -279,6 +200,7 @@ export default function CargoScreen() {
       }
     }
     if (currentStep === 2 && (!formData.sender || !formData.receiver)) return Alert.alert("Required", "Select Sender and Receiver");
+    if (currentStep === 3 && (!formData.shipping_method_id || !formData.payment_method_id)) return Alert.alert("Required", "Select the shipment and payment method");
     if (currentStep === 5 && !formData.collected_by && !formData.collected_by_id) return Alert.alert("Required", "Select Collector");
     if (currentStep < totalSteps) setCurrentStep(currentStep + 1);
     else handleSubmitInvoice();

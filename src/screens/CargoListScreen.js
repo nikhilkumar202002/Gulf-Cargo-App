@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { 
   View, Text, FlatList, StyleSheet, ActivityIndicator, 
   TouchableOpacity, RefreshControl, TextInput, Platform, StatusBar,
@@ -6,117 +6,149 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { getCargoList, searchCargoByBookingNo } from '../services/cargoService';
 import { generateInvoicePDF } from '../services/pdfGenerator';
-import { useUser } from '../context/UserContext';
+import { useUser, getPermissions } from '../context/UserContext';
+import { getApiErrorMessage } from '../utils/apiError';
+import { formatLocalDate, formatLocalTime, labelOf } from '../utils/format';
+import { toNumber } from '../utils/cargoCharges';
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
+
+const extractList = (response) => {
+  const body = response?.data;
+  if (Array.isArray(body?.data)) return body.data;
+  if (Array.isArray(body)) return body;
+  if (body?.data && typeof body.data === 'object') return [body.data];
+  return [];
+};
 
 export default function CargoListScreen() {
   const navigation = useNavigation();
   const { userData } = useUser();
-  const currentUser = userData?.user || userData || {};
-  const currentRoleName = String(
-    currentUser.role?.name || currentUser.role || currentUser.role_name || ''
-  ).toLowerCase().trim();
-  const currentRoleId = Number(currentUser.role_id || currentUser.role?.id || userData?.role_id);
-  
-  const isStaffRole =
-    currentRoleName === 'staff' ||
-    currentRoleName.includes('staff') ||
-    currentRoleName === 'collector' ||
-    currentRoleName === 'driver';
+  const { canEditCargo, isSuperAdmin } = getPermissions(userData);
+  // Same scoping as the Dashboard: branch users only see their branch's bills
+  const branchFilter = isSuperAdmin ? null : userData?.branch_id || null;
 
-  const canEditCargo =
-    !isStaffRole &&
-    (currentRoleName === 'admin' ||
-      currentRoleName === 'super admin' ||
-      currentRoleName === 'superadmin' ||
-      currentRoleName === 'super_admin' ||
-      currentRoleName === 'administrator' ||
-      currentRoleId === 1);
-  
   const [cargos, setCargos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [page, setPage] = useState(1);
-  const [lastPage, setLastPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState(null);
+  const [billLoading, setBillLoading] = useState(false);
 
   const [menuVisible, setMenuVisible] = useState(false);
   const [selectedCargo, setSelectedCargo] = useState(null);
 
-  useEffect(() => { 
-    fetchCargos(1); 
-  }, []);
+  const pageRef = useRef(1);
+  const lastPageRef = useRef(1);
+  const requestRef = useRef(0);       // ignore responses of superseded requests
+  const searchTimerRef = useRef(null);
+  const searchStateRef = useRef({ isSearching: false, query: '' });
+  searchStateRef.current = { isSearching, query: searchQuery };
 
-  const fetchCargos = async (pageNum) => {
+  const fetchCargos = useCallback(async (pageNum, { silent = false } = {}) => {
+    const requestId = pageNum === 1 ? ++requestRef.current : requestRef.current;
     try {
-      if (pageNum === 1) setLoading(true);
+      if (pageNum === 1 && !silent) setLoading(true);
       setError(null);
-      const response = await getCargoList(pageNum);
-      
-      // Handle different response formats
-      let list = [];
-      if (response.data && response.data.data && Array.isArray(response.data.data)) {
-        list = response.data.data;
-      } else if (Array.isArray(response.data)) {
-        list = response.data;
-      } else if (response.data) {
-        list = [response.data];
-      }
-      
+      const response = await getCargoList(pageNum, branchFilter);
+      if (requestId !== requestRef.current) return;
+
+      const list = extractList(response);
       const meta = response.data?.meta || {};
 
-      if (pageNum === 1) setCargos(list);
-      else setCargos(prev => [...prev, ...list]);
-
-      setLastPage(meta.last_page || (list.length < 10 ? pageNum : pageNum + 1));
-    } catch (e) { 
-      setError(e.response?.data?.message || e.message || 'Failed to load cargo list');
-      setCargos([]);
-    } finally { 
-      setLoading(false); 
-      setLoadingMore(false); 
-      setRefreshing(false); 
+      if (pageNum === 1) {
+        setCargos(list);
+      } else {
+        setCargos(prev => {
+          const seen = new Set(prev.map(c => c.id));
+          return [...prev, ...list.filter(c => !seen.has(c.id))];
+        });
+      }
+      pageRef.current = pageNum;
+      lastPageRef.current = meta.last_page || (list.length < 10 ? pageNum : pageNum + 1);
+    } catch (e) {
+      if (requestId !== requestRef.current) return;
+      // Keep already-loaded rows when only "load more" fails
+      if (pageNum === 1) {
+        setError(getApiErrorMessage(e, 'Failed to load cargo list'));
+        setCargos([]);
+      }
+    } finally {
+      if (requestId === requestRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      setLoadingMore(false);
     }
-  };
+  }, [branchFilter]);
 
-  const handleSearch = async (text) => {
-    setSearchQuery(text);
-    if (text.length === 0) { setIsSearching(false); setPage(1); fetchCargos(1); return; }
-    if (text.length < 3) return;
+  const runSearch = useCallback(async (text) => {
+    const requestId = ++requestRef.current;
     try {
-      setLoading(true); setIsSearching(true);
+      setLoading(true);
       setError(null);
       const response = await searchCargoByBookingNo(text);
-      const results = response.data.data || response.data || [];
-      setCargos(Array.isArray(results) ? results : [results]);
-    } catch (e) { 
-      setError(e.message || 'Search failed');
-      setCargos([]); 
-    } finally { 
-      setLoading(false); 
+      if (requestId !== requestRef.current) return; // a newer search/refresh won
+      setCargos(extractList(response));
+    } catch (e) {
+      if (requestId !== requestRef.current) return;
+      if (e.response?.status === 404) {
+        setCargos([]);
+      } else {
+        setError(getApiErrorMessage(e, 'Search failed'));
+        setCargos([]);
+      }
+    } finally {
+      if (requestId === requestRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
+  }, []);
+
+  // Refetch every time the screen gains focus (not only on first mount), so
+  // edits made from the web app or the edit screen are reflected on return.
+  useFocusEffect(
+    useCallback(() => {
+      const { isSearching: searching, query } = searchStateRef.current;
+      if (searching && query.trim().length >= 3) runSearch(query.trim());
+      else fetchCargos(1, { silent: true });
+    }, [fetchCargos, runSearch])
+  );
+
+  useEffect(() => () => clearTimeout(searchTimerRef.current), []);
+
+  // Debounced: one request after the user stops typing, not one per keystroke.
+  const handleSearch = (text) => {
+    setSearchQuery(text);
+    clearTimeout(searchTimerRef.current);
+    const query = text.trim();
+    if (query.length === 0) {
+      setIsSearching(false);
+      fetchCargos(1);
+      return;
+    }
+    if (query.length < 3) return;
+    setIsSearching(true);
+    searchTimerRef.current = setTimeout(() => runSearch(query), 400);
   };
 
   const handleLoadMore = () => {
-    if (!isSearching && !loadingMore && page < lastPage && !loading) {
+    if (!isSearching && !loadingMore && !loading && pageRef.current < lastPageRef.current) {
       setLoadingMore(true);
-      const nextPage = page + 1;
-      setPage(nextPage);
-      fetchCargos(nextPage);
+      fetchCargos(pageRef.current + 1);
     }
   };
 
   const handleRefresh = () => {
     setRefreshing(true);
-    if (isSearching) { handleSearch(searchQuery); setRefreshing(false); }
-    else { setPage(1); fetchCargos(1); }
+    if (isSearching && searchQuery.trim().length >= 3) runSearch(searchQuery.trim());
+    else fetchCargos(1, { silent: true });
   };
 
   const handleMenuAction = async (action) => {
@@ -126,29 +158,30 @@ export default function CargoListScreen() {
     if (action === 'view') {
       navigation.navigate('CargoDetails', { id: selectedCargo.id });
     } else if (action === 'edit' && canEditCargo) {
-      navigation.navigate('CargoEdit', { id: selectedCargo.id }); 
+      navigation.navigate('CargoEdit', { id: selectedCargo.id });
     } else if (action === 'bill') {
-        try {
-          console.log('[Cargo List] Calling generateInvoicePDF with:', { cargoId: selectedCargo.id, bookingNo: selectedCargo.booking_no });
-          await generateInvoicePDF(selectedCargo, userData);
-          console.log('[Cargo List] Invoice generation completed successfully');
-        } catch (error) {
-          console.error('[Cargo List] Error calling generateInvoicePDF:', error);
-        }
+      // Builds the bill from fresh /cargo/{id} data (not this list row).
+      setBillLoading(true);
+      try {
+        await generateInvoicePDF(selectedCargo);
+      } finally {
+        setBillLoading(false);
+      }
     }
   };
 
   const renderCard = ({ item }) => {
     const bookingNo = item.booking_no || `#${item.id}`;
-    // Format date as YYYY-MM-DD | HH:mm (mocking time if needed or parsing actual)
-    const dateObj = new Date(item.created_at || item.date);
-    const dateStr = dateObj.toISOString().split('T')[0];
-    const timeStr = dateObj.toTimeString().split(' ')[0].substring(0, 5); // HH:mm
+    // Local date + time. The old code mixed a UTC date with a local time (wrong day
+    // after midnight in KSA) and crashed the whole list on an unparseable date.
+    const stamp = item.created_at || item.date;
+    const dateStr = formatLocalDate(stamp) || String(item.date || '-');
+    const timeStr = formatLocalTime(stamp) || (item.time ? String(item.time).slice(0, 5) : '--:--');
     
     // Safety check for boxes/weight
     const boxCount = item.no_of_boxes || (Array.isArray(item.boxes) ? item.boxes.length : 0);
     const totalWeight = item.total_weight || (Array.isArray(item.boxes) ? item.boxes.reduce((sum, box) => sum + parseFloat(box.weight || 0), 0) : 0);
-    const weight = parseFloat(totalWeight).toFixed(3);
+    const weight = toNumber(totalWeight).toFixed(3);
 
     return (
       <TouchableOpacity 
@@ -160,7 +193,7 @@ export default function CargoListScreen() {
         <View style={styles.cardHeader}>
             <View>
                 <Text style={styles.invoiceLabel}>Invoice Number</Text>
-                <Text style={styles.branchLabel}>Gulf Cargo KSA Riyadh</Text>
+                <Text style={styles.branchLabel} numberOfLines={1}>{labelOf(item.branch) || item.branch_name || userData?.branchName || 'Gulf Cargo'}</Text>
             </View>
             <View style={styles.invoiceBadge}>
                 <Text style={styles.invoiceBadgeText}>{bookingNo}</Text>
@@ -204,7 +237,7 @@ export default function CargoListScreen() {
         {/* Net Total Row */}
         <View style={styles.netTotalRow}>
             <Text style={styles.netTotalLabel}>Net Total</Text>
-            <Text style={styles.netTotalValue}>SAR {parseFloat(item.net_total || 0).toFixed(2)}</Text>
+            <Text style={styles.netTotalValue}>SAR {toNumber(item.net_total).toFixed(2)}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -213,7 +246,7 @@ export default function CargoListScreen() {
   return (
     <>
       {/* Context Menu Modal */}
-      <Modal visible={menuVisible} transparent animationType="fade">
+      <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>
         <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
           <View style={styles.contextMenu}>
             <Text style={styles.menuTitle}>Actions: {selectedCargo?.booking_no}</Text>
@@ -250,7 +283,7 @@ export default function CargoListScreen() {
           <MaterialCommunityIcons name="magnify" size={20} color="#9CA3AF" style={{marginRight: 8}} />
           <TextInput 
             style={styles.searchInput}
-            placeholder="Search Senders or Receivers....."
+            placeholder="Search by invoice number (min. 3 characters)"
             placeholderTextColor="#9CA3AF"
             value={searchQuery}
             onChangeText={handleSearch}
@@ -266,7 +299,11 @@ export default function CargoListScreen() {
           <Text style={styles.errorMessage}>{error}</Text>
           <TouchableOpacity 
             style={styles.retryButton}
-            onPress={() => { setError(null); fetchCargos(1); }}
+            onPress={() => {
+              setError(null);
+              if (isSearching && searchQuery.trim().length >= 3) runSearch(searchQuery.trim());
+              else fetchCargos(1);
+            }}
           >
             <Text style={styles.retryButtonText}>Try Again</Text>
           </TouchableOpacity>
@@ -295,6 +332,16 @@ export default function CargoListScreen() {
       )}
 
     </SafeAreaView>
+
+      {/* Bill generation takes a few requests: show progress instead of a silent wait */}
+      <Modal visible={billLoading} transparent animationType="fade" onRequestClose={() => {}}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.contextMenu}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.optionLabel, { textAlign: 'center', marginTop: 12 }]}>Preparing bill…</Text>
+          </View>
+        </View>
+      </Modal>
   </>
 );
 }

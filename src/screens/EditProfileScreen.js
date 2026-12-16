@@ -9,10 +9,11 @@ import { getProfile, updateProfile } from '../api/auth';
 import { useUser } from '../context/UserContext';
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
+import { getApiErrorMessage } from '../utils/apiError';
 
 export default function EditProfileScreen() {
   const navigation = useNavigation();
-  const { userData, setUserData } = useUser();
+  const { userData, setUserFromApi } = useUser();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -29,34 +30,41 @@ export default function EditProfileScreen() {
   const loadProfile = async () => {
     try {
       const response = await getProfile();
-      const profile = response.data.data || response.data;
+      const profile = response.data?.user || response.data?.data || response.data || {};
       setForm({
         name: profile.name || '',
         email: profile.email || '',
       });
     } catch (error) {
-      Alert.alert('Error', 'Could not load profile');
+      Alert.alert('Error', getApiErrorMessage(error, 'Could not load profile'));
     } finally {
       setLoading(false);
     }
   };
 
   const handleSave = async () => {
-    if (!form.name.trim() || !form.email.trim()) {
+    const name = form.name.trim();
+    const email = form.email.trim().toLowerCase();
+    if (!name || !email) {
       Alert.alert('Error', 'Name and email are required');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      Alert.alert('Error', 'Please enter a valid email address');
       return;
     }
 
     setSaving(true);
     try {
-      const response = await updateProfile(form);
-      const updatedProfile = response.data.data || response.data;
-      // Update context if needed
-      setUserData({ ...userData, user: { ...userData.user, ...updatedProfile } });
+      const response = await updateProfile({ name, email });
+      const updated = response.data?.user || response.data?.data || {};
+      // Merge into the existing user so role / branch are never lost.
+      // (The old code nested it under `user`, which hid the role and removed Edit rights.)
+      setUserFromApi({ ...userData, name, email, ...(updated && updated.id ? updated : {}) });
       Alert.alert('Success', 'Profile updated successfully');
       navigation.goBack();
     } catch (error) {
-      Alert.alert('Error', 'Could not update profile');
+      Alert.alert('Error', getApiErrorMessage(error, 'Could not update profile'));
     } finally {
       setSaving(false);
     }
@@ -101,13 +109,6 @@ export default function EditProfileScreen() {
             />
           </View>
 
-          <TouchableOpacity
-            style={styles.changePasswordBtn}
-            onPress={() => navigation.navigate('ChangePassword')}
-          >
-            <MaterialCommunityIcons name="lock-reset" size={20} color={colors.primary} />
-            <Text style={styles.changePasswordText}>Change Password</Text>
-          </TouchableOpacity>
         </View>
 
         <TouchableOpacity

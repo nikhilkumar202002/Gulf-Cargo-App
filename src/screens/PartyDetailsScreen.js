@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, ActivityIndicator, 
   Image, TouchableOpacity, Platform, StatusBar 
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRoute, useNavigation } from '@react-navigation/native';
+import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getPartyDetails } from '../services/partiesServices';
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
+import { getApiErrorMessage } from '../utils/apiError';
+import { labelOf } from '../utils/format';
 
 export default function PartyDetailsScreen() {
   const route = useRoute();
@@ -16,22 +18,27 @@ export default function PartyDetailsScreen() {
   const { id } = route.params; 
   const [party, setParty] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    fetchDetails();
-  }, []);
-
-  const fetchDetails = async () => {
+  const fetchDetails = useCallback(async () => {
     try {
+      setError(null);
       const response = await getPartyDetails(id);
       // Handle response.data.data (common Laravel pattern) or response.data
-      setParty(response.data.data || response.data);
-    } catch (error) {
-      // Silently handle fetch errors
+      setParty(response.data?.data || response.data);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load customer details.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  // Reload on focus so changes made in Edit Sender/Receiver show on return
+  useFocusEffect(
+    useCallback(() => {
+      fetchDetails();
+    }, [fetchDetails])
+  );
 
   const handleBack = () => {
     navigation.goBack();
@@ -67,7 +74,12 @@ export default function PartyDetailsScreen() {
           <SkeletonLoader variant="details" count={3} />
         ) : !party ? (
           <View style={styles.center}>
-            <Text style={{color: '#666'}}>No details found.</Text>
+            <Text style={{color: '#666', textAlign: 'center', paddingHorizontal: 24}}>{error || 'No details found.'}</Text>
+            {error ? (
+              <TouchableOpacity onPress={() => { setLoading(true); fetchDetails(); }} style={{ marginTop: 12 }}>
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>Try Again</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -107,20 +119,20 @@ export default function PartyDetailsScreen() {
                 icon="flag" 
                 label="Country" 
                 // Fix: Check object first, then flat field
-                value={party.country?.name || party.country_name} 
+                value={labelOf(party.country) || party.country_name} 
               />
               
               <DetailRow 
                 icon="city" 
                 label="State / City" 
-                value={`${party.state?.name || party.state_name || ''} / ${party.city || ''}`} 
+                value={[labelOf(party.state) || party.state_name, party.city].filter(Boolean).join(' / ')} 
               />
               
               <DetailRow 
                 icon="map-marker" 
                 label="District" 
                 // Fix: Check object first, then flat field
-                value={party.district?.name || party.district_name} 
+                value={labelOf(party.district) || party.district_name} 
               />
               
               <DetailRow icon="home" label="Full Address" value={party.address} />

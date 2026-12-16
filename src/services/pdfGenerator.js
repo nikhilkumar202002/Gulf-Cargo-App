@@ -4,6 +4,22 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { getCargoDetails } from './cargoService';
 import { getBranchDetails } from './coreServices';
 import { getPartyDetails } from './partiesServices';
+import { Alert } from 'react-native';
+import { getApiErrorMessage } from '../utils/apiError';
+import { labelOf } from '../utils/format';
+
+// Every user-entered value goes into HTML: escape it so a name like "A<B" or
+// "Tom & Co" cannot break the bill layout.
+const esc = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+// Inline party on the cargo may be an object or just an id; fall back to the flat name.
+const inlineParty = (relation, flatName) =>
+  (relation && typeof relation === 'object' ? relation : { name: flatName || '' });
 
 // --- HELPERS ---
 const fmtMoney = (amount) => {
@@ -16,8 +32,9 @@ const formatDate = (dateString) => {
 };
 
 const formatPhone = (phone) => {
-  if (!phone) return '';
-  return phone.startsWith('+') ? phone : '+' + phone;
+  if (phone === null || phone === undefined || phone === '') return '';
+  const str = String(phone).trim();
+  return str.startsWith('+') ? str : '+' + str;
 };
 
 // --- 1. DATA FETCHING ---
@@ -72,19 +89,20 @@ const fetchInvoiceData = async (input) => {
     const normalizeParty = (p) => {
       if (!p) return {};
       // Ensure we extract all specific location fields for the layout
+      // country / state / district may be relation objects ({ id, name }); printing
+      // them directly produced "[object Object]" on the bill. All values escaped.
       return {
-        name: p.name || '',
-        address: p.address || '',
-        phone: p.phone || p.contact_number || p.mobile || '',
-        whatsapp: p.whatsapp_number || p.whatsapp || '',
-        post: p.post || '',
-        pin: p.pin || p.postal_code || '', 
-        // Extract individual fields for the grid layout
-        city: p.city || '',
-        district: p.district || '',
-        state: p.state || '',
-        country: p.country || 'India', // Defaulting to India if missing, based on context
-        document_id: p.document_id || ''
+        name: esc(p.name),
+        address: esc(p.address),
+        phone: esc(p.phone || p.contact_number || p.mobile),
+        whatsapp: esc(p.whatsapp_number || p.whatsapp),
+        post: esc(p.post),
+        pin: esc(p.pin || p.postal_code),
+        city: esc(labelOf(p.city)),
+        district: esc(labelOf(p.district) || p.district_name),
+        state: esc(labelOf(p.state) || p.state_name),
+        country: esc(labelOf(p.country) || p.country_name),
+        document_id: esc(p.document_id)
       };
     };
 
@@ -98,10 +116,10 @@ const fetchInvoiceData = async (input) => {
         console.log('[fetchInvoiceData] Sender fetched:', { name: senderData.name });
       } catch (e) {
         console.warn('[fetchInvoiceData] Sender fetch failed, using inline data:', e.message);
-        senderData = normalizeParty(cargoData.sender); 
+        senderData = normalizeParty(inlineParty(cargoData.sender, cargoData.sender_name)); 
       }
     } else {
-       senderData = normalizeParty(cargoData.sender);
+       senderData = normalizeParty(inlineParty(cargoData.sender, cargoData.sender_name));
        console.log('[fetchInvoiceData] Using inline sender data:', { name: senderData.name });
     }
 
@@ -115,10 +133,10 @@ const fetchInvoiceData = async (input) => {
         console.log('[fetchInvoiceData] Receiver fetched:', { name: receiverData.name });
       } catch (e) {
         console.warn('[fetchInvoiceData] Receiver fetch failed, using inline data:', e.message);
-        receiverData = normalizeParty(cargoData.receiver);
+        receiverData = normalizeParty(inlineParty(cargoData.receiver, cargoData.receiver_name));
       }
     } else {
-      receiverData = normalizeParty(cargoData.receiver);
+      receiverData = normalizeParty(inlineParty(cargoData.receiver, cargoData.receiver_name));
       console.log('[fetchInvoiceData] Using inline receiver data:', { name: receiverData.name });
     }
 
@@ -214,9 +232,9 @@ const fetchInvoiceData = async (input) => {
       sender: senderData,
       receiver: receiverData,
       // Normalize commonly used display fields
-      payment_method_name: cargoData.payment_method_name || cargoData.payment_method || cargoData.payment || '',
-      shipment_method_name: cargoData.shipping_method_name || cargoData.shipping_method || cargoData.shipment_method || cargoData.service_name || cargoData.service_type || cargoData.delivery_type || '',
-      lrl_tracking_code: cargoData.lrl_tracking_code || cargoData.tracking_code || cargoData.tracking || null,
+      payment_method_name: esc(cargoData.payment_method_name || labelOf(cargoData.payment_method) || labelOf(cargoData.payment)),
+      shipment_method_name: esc(cargoData.shipping_method_name || labelOf(cargoData.shipping_method) || labelOf(cargoData.shipment_method) || cargoData.service_name || cargoData.service_type || labelOf(cargoData.delivery_type)),
+      lrl_tracking_code: esc(cargoData.lrl_tracking_code || cargoData.tracking_code || cargoData.tracking || ''),
       branch_name: branchData.branch_name || cargoData.branch_name || 'GULF CARGO',
       branch_name_ar: branchData.branch_name_ar || 'جلف كارغو',
       branch_address: branchData.branch_address || 'KINGDOM OF SAUDI ARABIA',
@@ -242,7 +260,6 @@ const fetchInvoiceData = async (input) => {
       code: error.code,
       stack: error.stack,
       name: error.name,
-      fullError: JSON.stringify(error, null, 2)
     });
     throw error;
   }
@@ -262,6 +279,7 @@ const createInvoiceHTML = (data) => {
   const shipmentMethod = data.shipment_method_name || data.shipment_method || data.shipping_method || data.service_name || data.service_type || '';
 
   const structuredItems = [];
+  let itemCounter = 0; // item serial numbers must not count the box header rows
   safeBoxes.forEach((box, index) => {
     const boxLabel = `Box ${index + 1}`;
     const boxWeight = parseFloat(box.weight || 0).toFixed(3);
@@ -270,12 +288,13 @@ const createInvoiceHTML = (data) => {
     const safeItems = Array.isArray(box.items) ? box.items : [];
     
     if (safeItems.length > 0) {
-      safeItems.forEach((item, itemIdx) => {
+      safeItems.forEach((item) => {
+        itemCounter += 1;
         structuredItems.push({
           isHeader: false,
-          idx: structuredItems.length + 1, 
-          name: item.name,
-          qty: item.qty || item.piece_no,
+          idx: itemCounter,
+          name: esc(item.name),
+          qty: esc(item.qty || item.piece_no),
           weight: parseFloat(item.weight || 0).toFixed(3)
         });
       });
@@ -308,7 +327,7 @@ const createInvoiceHTML = (data) => {
   const leftFillers = Array.from({ length: Math.max(0, LEFT_ROWS_LIMIT - leftRows.filter(r => !r.isHeader).length) });
   const rightFillers = Array.from({ length: Math.max(0, RIGHT_ROWS_LIMIT - rightRows.filter(r => !r.isHeader).length) });
 
-  const bookingNo = data.booking_no || data.invoice_no || `${data.id}`;
+  const bookingNo = esc(data.booking_no || data.invoice_no || `${data.id}`);
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
     `https://gulfcargoksa.com/Orderdetails/shipment/?invoice=${data.id}`
   )}`;
@@ -430,13 +449,13 @@ const createInvoiceHTML = (data) => {
           <div class="header-grid">
             <div class="header-left">
               ${data.branch_logo ? `<img src="${data.branch_logo}" class="logo-img" />` : `<h2 style="color:#262262; margin:0;">GULF CARGO</h2>`}
-              <div class="branch-address">${data.branch_address}</div>
+              <div class="branch-address">${esc(data.branch_address)}</div>
             </div>
             <div class="header-center">
               <div class="qr-img"><img src="${qrUrl}" style="width:100%; height:100%;" /></div>
             </div>
             <div class="header-right">
-              <div class="branch-name">${data.branch_name}</div>
+              <div class="branch-name">${esc(data.branch_name)}</div>
               <div class="branch-name-ar">${data.branch_name_ar}</div>
               <div class="branch-contact">${data.branch_contact}${data.branch_alt_contact ? ' / ' + data.branch_alt_contact : ''}</div>
             </div>
@@ -492,7 +511,7 @@ const createInvoiceHTML = (data) => {
                 <div class="grid-row">
                     <div class="grid-col">
                         <div class="grid-label">Country</div>
-                        <div class="grid-val">: ${data.receiver?.country || 'INDIA'}</div>
+                        <div class="grid-val">: ${data.receiver?.country || '-'}</div>
                     </div>
                     <div class="grid-col">
                         <div class="grid-label" style="text-align:right; margin-right:5px;">State</div>
@@ -619,7 +638,7 @@ export const printInvoice = async (idOrData) => {
     console.log('[Invoice] PDF generated at:', uri);
     
     // 2. Prepare Filename
-    const bookingNo = data.booking_no || data.invoice_no || `Invoice-${data.id}`;
+    const bookingNo = String(data.booking_no || data.invoice_no || `Invoice-${data.id}`);
     const safeFilename = bookingNo.replace(/[^a-zA-Z0-9-_]/g, '_');
     const newUri = `${FileSystem.documentDirectory}${safeFilename}.pdf`;
     console.log('[Invoice] Target PDF path:', newUri);
@@ -627,6 +646,8 @@ export const printInvoice = async (idOrData) => {
     // 3. Rename with legacy fallback
     try {
         console.log('[Invoice] Moving PDF file...');
+        // Re-generating the same bill: remove the previous file or the move fails
+        await FileSystem.deleteAsync(newUri, { idempotent: true });
         await FileSystem.moveAsync({ from: uri, to: newUri });
         console.log('[Invoice] PDF file moved successfully');
     } catch (e) {
@@ -663,11 +684,12 @@ export const printInvoice = async (idOrData) => {
 
   } catch (error) {
     console.error('[Invoice] ERROR GENERATING INVOICE:', {
-      message: error.message || error,
-      code: error.code,
-      stack: error.stack,
-      fullError: error
+      message: error?.message || error,
+      code: error?.code,
+      status: error?.response?.status,
     });
+    // Previously swallowed: the user tapped "Generate Bill" and nothing happened.
+    Alert.alert('Could not generate bill', getApiErrorMessage(error, 'Please try again.'));
   } finally {
     isSharing = false;
     console.log('[Invoice] Invoice generation complete');

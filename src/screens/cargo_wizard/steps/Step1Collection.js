@@ -14,9 +14,10 @@ export default function Step1Collection({ data, update }) {
   const loadRoles = async () => {
     setLoading(true);
     try {
-      const response = await getActiveCollectedBy();
+      // Only collectors of the user's branch (the branch filter was never passed)
+      const response = await getActiveCollectedBy(data.branch_id);
       const list = response?.data?.data || response?.data || [];
-      setRolesList(list);
+      setRolesList(Array.isArray(list) ? list : []);
     } catch (error) {
       // Silently handle fetch errors
     } finally {
@@ -56,7 +57,7 @@ export default function Step1Collection({ data, update }) {
             <View style={styles.infoTextContainer}>
                 <Text style={styles.infoLabel}>Date</Text>
                 <Text style={styles.infoValue}>
-                    {data.date instanceof Date ? data.date.toDateString() : new Date().toDateString()}
+                    {(data.date instanceof Date ? data.date : new Date()).toDateString()}
                 </Text>
             </View>
         </View>

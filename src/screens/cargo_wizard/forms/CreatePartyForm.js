@@ -12,6 +12,7 @@ import {
 } from '../../../services/coreServices'; 
 import BottomSheetSelect from '../components/BottomSheetSelect'; 
 import colors from '../../../styles/colors'; 
+import { getApiErrorMessage } from '../../../utils/apiError';
 
 export default function CreatePartyForm({ type, branchId, onCancel, onSuccess }) {
   // --- MASTER DATA STATE ---
@@ -184,54 +185,66 @@ export default function CreatePartyForm({ type, branchId, onCancel, onSuccess })
   };
 
   const handleSubmit = async () => {
-      if(!form.name) return Alert.alert("Required", "Name is required");
-      if(!form.whatsapp_number) return Alert.alert("Required", "WhatsApp Number is required");
+      if (creating) return;
+      if(!form.name.trim()) return Alert.alert("Required", "Name is required");
+      if(!form.whatsapp_number.trim()) return Alert.alert("Required", "WhatsApp Number is required");
+      if (!branchId) {
+          return Alert.alert("Branch missing", "Your branch could not be determined. Pull down on the Dashboard to reload your profile, then try again.");
+      }
       
       setCreating(true);
       try {
-          const formData = new FormData();
-          formData.append('name', form.name);
-          formData.append('email', form.email || `user${Date.now()}@gulfcargo.com`);
-          formData.append('branch_id', branchId || 1);
-          formData.append('customer_type_id', form.customer_type_id); 
-          formData.append('whatsapp_number', form.whatsapp_number); 
-          formData.append('contact_number', form.use_same_number ? form.whatsapp_number : form.contact_number);
-          
-          formData.append('address', form.address);
-          formData.append('city', form.city);
-          formData.append('post', form.post);
-          formData.append('postal_code', form.postal_code);
-          
-          if(form.country_id) formData.append('country_id', form.country_id);
-          if(form.state_id) formData.append('state_id', form.state_id);
-          
-          if (!manualDistrict && form.district_id) {
-              formData.append('district_id', form.district_id);
-          } else if (manualDistrict && form.district_name) {
-              formData.append('district_name', form.district_name); 
-          }
+          const fields = {
+              name: form.name.trim(),
+              email: form.email.trim() || `user${Date.now()}@gulfcargo.com`,
+              branch_id: branchId,
+              customer_type_id: form.customer_type_id,
+              whatsapp_code: form.whatsapp_code,
+              whatsapp_number: form.whatsapp_number.trim(),
+              contact_code: form.use_same_number ? form.whatsapp_code : form.contact_code,
+              contact_number: (form.use_same_number ? form.whatsapp_number : form.contact_number).trim(),
+              address: form.address,
+              city: form.city,
+              post: form.post,
+              postal_code: form.postal_code,
+              status: 1,
+          };
+          if (form.country_id) fields.country_id = form.country_id;
+          if (form.state_id) fields.state_id = form.state_id;
+          if (!manualDistrict && form.district_id) fields.district_id = form.district_id;
+          else if (manualDistrict && form.district_name) fields.district_name = form.district_name;
+          if (form.document_type_id) fields.document_type_id = form.document_type_id;
+          if (form.document_id) fields.document_id = form.document_id;
 
-          if(form.document_type_id) formData.append('document_type_id', form.document_type_id);
-          if(form.document_id) formData.append('document_id', form.document_id);
-          
+          let response;
           if (form.document_file) {
+              // Real multipart only when a file is attached. Content-Type is left for
+              // React Native to set (with the boundary); the old code forced a JSON body,
+              // which silently dropped the uploaded document.
+              const formData = new FormData();
+              Object.entries(fields).forEach(([key, value]) => formData.append(key, String(value ?? '')));
               formData.append('documents[]', {
                   uri: form.document_file.uri,
-                  name: form.document_file.name,
-                  type: form.document_file.mimeType || 'image/jpeg'
+                  name: form.document_file.name || 'document',
+                  type: form.document_file.mimeType || 'application/octet-stream',
               });
-          }
-          formData.append('status', 1);
-
-          const response = await createParty(formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-          
-          if (response.data?.success) {
-              onSuccess(response.data.data); 
+              response = await createParty(formData, { headers: { 'Content-Type': 'multipart/form-data' } });
           } else {
-              Alert.alert("Error", response.data.message || "Failed to create party");
+              response = await createParty(fields);
+          }
+          
+          const created = response.data?.data || response.data?.party;
+          if (response.data?.success !== false && created?.id) {
+              onSuccess(created);
+          } else if (response.data?.success) {
+              // Saved, but the API did not echo the record back: don't invite a duplicate.
+              Alert.alert("Customer created", "Please select the new customer from the list.");
+              onCancel();
+          } else {
+              Alert.alert("Error", response.data?.message || "Failed to create party");
           }
       } catch(e) {
-          Alert.alert("Error", "Network error.");
+          Alert.alert("Error", getApiErrorMessage(e, "Failed to create party"));
       } finally {
           setCreating(false);
       }

@@ -4,17 +4,17 @@ import {
   Image, Alert, Platform 
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APP_VERSION } from '../config';
 import { useNavigation } from '@react-navigation/native';
 import { useUser } from '../context/UserContext';
 import colors from '../styles/colors';
 
 export default function SettingScreen() {
-  const { userData, setUserData } = useUser();
+  const { userData, clearSession } = useUser();
   const navigation = useNavigation();
 
   // Access user data safely based on your context structure
-  const currentUser = userData?.user || userData || {};
+  const currentUser = userData || {};
 
   const handleLogout = () => {
     Alert.alert('Logout', 'Are you sure you want to logout?', [
@@ -23,20 +23,8 @@ export default function SettingScreen() {
         text: 'Logout', 
         style: 'destructive',
         onPress: async () => {
-          try {
-            await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
-            await AsyncStorage.removeItem('userToken');
-          } catch (e) {
-            console.error('Logout error:', e);
-          } finally {
-            setUserData({
-              name: '',
-              branchName: '',
-              email: '',
-              profilePic: null,
-            });
-            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-          }
+          await clearSession();
+          navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
         }
       }
     ]);
@@ -71,14 +59,11 @@ export default function SettingScreen() {
           ) : (
             <MaterialCommunityIcons name="account-circle" size={80} color={colors.secondary} />
           )}
-          <TouchableOpacity style={styles.editAvatarBtn}>
-            <MaterialCommunityIcons name="camera" size={18} color="#fff" />
-          </TouchableOpacity>
         </View>
         <Text style={styles.userName}>{currentUser.name || 'Staff Member'}</Text>
         <Text style={styles.userEmail}>{currentUser.email || 'No Email'}</Text>
         <View style={styles.roleBadge}>
-          <Text style={styles.roleText}>{currentUser.role?.name || currentUser.role || 'Staff'}</Text>
+          <Text style={styles.roleText}>{currentUser.role_name || 'Staff'}</Text>
         </View>
       </View>
 
@@ -89,7 +74,7 @@ export default function SettingScreen() {
           <SettingItem 
             icon="office-building" 
             label="Assigned Branch" 
-            value={currentUser.branch?.name || currentUser.branchName || 'Not Assigned'}
+            value={currentUser.branchName || 'Not Assigned'}
             color={colors.secondary}
             showChevron={false}
           />
@@ -107,7 +92,7 @@ export default function SettingScreen() {
           <SettingItem 
             icon="information-outline" 
             label="App Version" 
-            value="v1.0.2" 
+            value={`v${APP_VERSION}`} 
             showChevron={false}
           />
         </View>

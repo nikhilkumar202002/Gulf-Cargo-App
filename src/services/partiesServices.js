@@ -1,8 +1,8 @@
 import API from "../api/axios";
 
 // 1. Create Customer (POST /party)
-export const createParty = (data) => {
-  return API.post('/party', data);
+export const createParty = (data, config = {}) => {
+  return API.post('/party', data, config);
 };
 
 // 2. Get All Customers (GET /parties)

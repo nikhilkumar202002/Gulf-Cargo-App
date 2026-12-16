@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -15,503 +15,391 @@ import { useRoute, useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getCargoDetails, updateCargo } from '../services/cargoService';
 import { getSenderParties, getReceiverParties } from '../services/partiesServices';
-import { useUser } from '../context/UserContext';
+import {
+  getActiveShipmentMethods,
+  getActivePaymentMethods,
+  getActiveDeliveryTypes,
+} from '../services/coreServices';
+import { useUser, getPermissions } from '../context/UserContext';
+import BottomSheetSelect from './cargo_wizard/components/BottomSheetSelect';
+import usePaginatedParties from '../hooks/usePaginatedParties';
+import { CHARGE_ROWS, computeCharges, sumBoxWeights, toNumber } from '../utils/cargoCharges';
+import { labelOf, idOf } from '../utils/format';
+import { getApiErrorMessage } from '../utils/apiError';
 import colors from '../styles/colors';
 import SkeletonLoader from '../components/SkeletonLoader';
+
+// ---------- pure helpers (no component state) ----------
+
+const normalizeName = (value) => String(value || '').replace(/\s+/g, '').toUpperCase();
+
+const listFrom = (res) => {
+  const body = res?.data;
+  if (Array.isArray(body?.data)) return body.data;
+  if (Array.isArray(body)) return body;
+  return [];
+};
+
+// A relation may arrive as an id, a numeric string, an object, or (wrongly for us) a
+// display name. Never let a name or an object become the id: the old code did
+// String(cargo.sender) which produced "[object Object]" -> NaN -> null sender on save.
+const relationId = (idField, relation) => {
+  const fromObject = relation && typeof relation === 'object' ? relation : null;
+  const fromPrimitive = relation != null && /^\d+$/.test(String(relation)) ? relation : null;
+  const id = idOf(idField, fromObject, fromPrimitive);
+  return id === '' ? '' : String(id);
+};
+
+// Lookup ids come from the API lists. The old code mapped names to hard-coded ids
+// ('IND SEA' -> '1', fallback '1'), which silently changed the method when ids differed.
+const resolveLookupId = (list, idField, rawValue) => {
+  const direct = relationId(idField, rawValue);
+  if (direct) return direct;
+  const wanted = normalizeName(labelOf(rawValue));
+  if (!wanted) return '';
+  const found = list.find((item) => normalizeName(item.name) === wanted);
+  return found ? String(found.id) : '';
+};
+
+const emptyItem = (slno = '1') => ({ slno, name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' });
+
+const mapItem = (item, idx) => ({
+  slno: String(item.slno || idx + 1),
+  name: item.name || '',
+  qty: String(item.qty ?? item.piece_no ?? '1'),
+  weight: item.weight != null ? String(item.weight) : '',
+  unit_price: String(item.unit_price ?? '0'),
+  total_price: String(item.total_price ?? '0'),
+});
+
+const parseBoxWeights = (raw) => {
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch (e) { return {}; }
+  }
+  if (Array.isArray(value)) return Object.fromEntries(value.map((w, i) => [String(i + 1), w]));
+  if (value && typeof value === 'object') return value;
+  return {};
+};
+
+const hasValue = (v) => v !== undefined && v !== null && v !== '';
+
+// box_weight is what both this app and the web app save, so it wins over any
+// nested box.weight (which could be stale after a web edit).
+const parseBoxes = (cargo) => {
+  const boxWeights = parseBoxWeights(cargo.box_weight);
+  const weightFor = (boxNum, fallback) =>
+    hasValue(boxWeights[boxNum]) ? String(boxWeights[boxNum]) : hasValue(fallback) ? String(fallback) : '';
+
+  let rawBoxes = cargo.boxes;
+  if (typeof rawBoxes === 'string') {
+    try { rawBoxes = JSON.parse(rawBoxes); } catch (e) { rawBoxes = null; }
+  }
+  if (rawBoxes && !Array.isArray(rawBoxes) && typeof rawBoxes === 'object') rawBoxes = Object.values(rawBoxes);
+
+  if (Array.isArray(rawBoxes) && rawBoxes.length > 0) {
+    return rawBoxes.map((box, index) => {
+      const items = Array.isArray(box.items)
+        ? box.items
+        : box.items && typeof box.items === 'object' ? Object.values(box.items) : [];
+      return {
+        weight: weightFor(String(index + 1), box.weight),
+        items: items.length ? items.map(mapItem) : [emptyItem()],
+      };
+    });
+  }
+
+  if (Array.isArray(cargo.items) && cargo.items.length > 0) {
+    // Flat items: group them by box_number. The old code put every item into ONE
+    // box, so saving a multi-box bill from the app collapsed it into a single box.
+    const groups = new Map();
+    cargo.items.forEach((item) => {
+      const boxNum = String(item.box_number || item.box_no || 1);
+      if (!groups.has(boxNum)) groups.set(boxNum, []);
+      groups.get(boxNum).push(item);
+    });
+    const boxNums = [...groups.keys()].sort((a, b) => Number(a) - Number(b));
+    return boxNums.map((boxNum) => {
+      const items = groups.get(boxNum);
+      const itemBoxWeight = items.find((it) => hasValue(it.box_weight))?.box_weight;
+      const singleBoxFallback = boxNums.length === 1 ? cargo.total_weight : undefined;
+      return {
+        weight: weightFor(boxNum, hasValue(itemBoxWeight) ? itemBoxWeight : singleBoxFallback),
+        items: items.map(mapItem),
+      };
+    });
+  }
+
+  return [{ weight: '', items: [emptyItem()] }];
+};
+
+const toDateInput = (value) => {
+  const str = String(value || '');
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : str;
+};
+
+const toTimeInput = (value) => {
+  const match = String(value || '').match(/(\d{1,2}):(\d{2})/);
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : '';
+};
+
+const isValidDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(value).getTime());
+const isValidTime = (value) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(value);
+
+const intOrNull = (value) => {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) ? n : null;
+};
+
+const buildForm = (cargo, lookups) => {
+  const form = {
+    branch_id: relationId(cargo.branch_id, cargo.branch),
+    sender_id: relationId(cargo.sender_id, cargo.sender),
+    receiver_id: relationId(cargo.receiver_id, cargo.receiver),
+    shipping_method_id: resolveLookupId(lookups.shipping, cargo.shipping_method_id, cargo.shipping_method),
+    payment_method_id: resolveLookupId(lookups.payment, cargo.payment_method_id, cargo.payment_method),
+    delivery_type_id: resolveLookupId(lookups.delivery, cargo.delivery_type_id, cargo.delivery_type),
+    date: toDateInput(cargo.date),
+    time: toTimeInput(cargo.time) || '00:00',
+    lrl_tracking_code: String(cargo.lrl_tracking_code || cargo.tracking_code || ''),
+    special_remarks: String(cargo.special_remarks || ''),
+    vat_percentage: cargo.vat_percentage,
+  };
+  // Load EVERY charge row from the bill. unit_rate_total_weight used to be skipped,
+  // so the freight amount recalculated to 0 and saving wiped it from net_total.
+  CHARGE_ROWS.forEach(({ key }) => {
+    const qty = cargo[`quantity_${key}`];
+    const rate = cargo[`unit_rate_${key}`];
+    form[`quantity_${key}`] = hasValue(qty) ? String(toNumber(qty)) : '';
+    form[`unit_rate_${key}`] = hasValue(rate) ? String(toNumber(rate)) : '';
+  });
+  return form;
+};
 
 export default function CargoEditScreen() {
   const route = useRoute();
   const navigation = useNavigation();
   const { id } = route.params;
   const { userData } = useUser();
-  const currentUser = userData?.user || userData || {};
-  const currentRoleName = String(
-    currentUser.role?.name || currentUser.role || currentUser.role_name || ''
-  ).toLowerCase().trim();
-  const currentRoleId = Number(currentUser.role_id || currentUser.role?.id || userData?.role_id);
-  
-  const isStaffRole =
-    currentRoleName === 'staff' ||
-    currentRoleName.includes('staff') ||
-    currentRoleName === 'collector' ||
-    currentRoleName === 'driver';
-
-  const canEditCargo =
-    !isStaffRole &&
-    (currentRoleName === 'admin' ||
-      currentRoleName === 'super admin' ||
-      currentRoleName === 'superadmin' ||
-      currentRoleName === 'super_admin' ||
-      currentRoleName === 'administrator' ||
-      currentRoleId === 1);
+  const { canEditCargo } = getPermissions(userData);
 
   const [cargo, setCargo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [formData, setFormData] = useState({});
   const [boxes, setBoxes] = useState([]);
-  const [expandedBoxes, setExpandedBoxes] = useState({});
   const [shippingMethodModalVisible, setShippingMethodModalVisible] = useState(false);
   const [paymentMethodModalVisible, setPaymentMethodModalVisible] = useState(false);
   const [deliveryTypeModalVisible, setDeliveryTypeModalVisible] = useState(false);
   const [senderModalVisible, setSenderModalVisible] = useState(false);
   const [receiverModalVisible, setReceiverModalVisible] = useState(false);
-  const [sendersList, setSendersList] = useState([]);
-  const [receiversList, setReceiversList] = useState([]);
+  const [shippingMethods, setShippingMethods] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [deliveryTypes, setDeliveryTypes] = useState([]);
+  // Display names for the selected parties (they may not be on the first loaded page)
+  const [partyNames, setPartyNames] = useState({ sender: '', receiver: '' });
 
-  // Configuration of all Charge Rows
-  const chargeRows = [
-    { label: 'Total Weight', key: 'total_weight', readOnlyQty: true }, 
-    { label: 'Duty', key: 'duty' },
-    { label: 'Packing Charge', key: 'packing_charge' },
-    { label: 'Additional Packing Charges', key: 'additional_packing_charge' },
-    { label: 'Insurance', key: 'insurance' },
-    { label: 'AWB Fee', key: 'awb_fee' },
-    { label: 'VAT Amount', key: 'vat' },
-    { label: 'Volume Weight', key: 'volume_weight' },
-    { label: 'Other Charges', key: 'other_charges' },
-    { label: 'Discount', key: 'discount', isDeduction: true },
-  ];
+  const senders = usePaginatedParties(getSenderParties);
+  const receivers = usePaginatedParties(getReceiverParties);
 
-  const shippingMethods = [
-    { id: '1', name: 'IND SEA' },
-    { id: '2', name: 'IND AIR' },
-    { id: '3', name: 'INTER SEA' },
-    { id: '4', name: 'INTER AIR' },
-  ];
+  const chargeRows = CHARGE_ROWS;
 
-  const paymentMethods = [
-    { id: '1', name: 'CASH' },
-    { id: '2', name: 'CHEQUE' },
-    { id: '3', name: 'TRANSFER' },
-  ];
+  // --- Derived totals (never stored, so they can't drift from the inputs) ---
+  const totalWeight = useMemo(() => sumBoxWeights(boxes), [boxes]);
+  const charges = useMemo(
+    () => computeCharges({ ...formData, quantity_total_weight: totalWeight }),
+    [formData, totalWeight]
+  );
 
-  const deliveryTypes = [
-    { id: '1', name: 'DOOR TO DOOR' },
-    { id: '2', name: 'AIRPORT' },
-    { id: '3', name: 'PORT' },
-  ];
-
-  const formatTime = (input) => {
-    if (!input) return '00:00';
-    const cleaned = input.replace(/[^0-9:]/g, '');
-    const parts = cleaned.split(':');
-    if (parts.length >= 2) {
-      const hours = parts[0].padStart(2, '0').slice(-2);
-      const minutes = parts[1].padStart(2, '0').slice(-2);
-      return `${hours}:${minutes}`;
-    }
-    return '00:00';
-  };
-
-  useEffect(() => {
-    if (!canEditCargo) {
-      navigation.goBack();
-      return;
-    }
-
-    fetchCargoDetails();
-    fetchSendersAndReceivers();
-  }, [id, canEditCargo]);
-
-  // --- 1. AUTO-CALCULATE WEIGHT & BOX COUNT ---
-  useEffect(() => {
-    const boxCount = boxes.length;
-    const totalWeight = boxes.reduce((sum, box) => sum + (parseFloat(box.weight) || 0), 0);
-
-    if (String(formData.no_of_boxes) !== String(boxCount)) {
-        setFormData(prev => ({ ...prev, no_of_boxes: String(boxCount) }));
-    }
-    
-    // Update quantity_total_weight to show the sum of box weights
-    if (parseFloat(formData.quantity_total_weight || 0) !== totalWeight) {
-        setFormData(prev => ({ ...prev, quantity_total_weight: String(totalWeight) }));
-    }
-  }, [boxes]); 
-
-  // --- 2. CALCULATION ENGINE ---
-  useEffect(() => {
-    calculateAll();
-  }, [
-    formData.total_cost,
-    formData.bill_charges,
-    ...chargeRows.map(r => formData[`quantity_${r.key}`]),
-    ...chargeRows.map(r => formData[`unit_rate_${r.key}`]),
-  ]);
-
-  const calculateAll = () => {
-    let totalCost = 0;
-    let billCharges = 0;
-
-    chargeRows.forEach(row => {
-      const qty = parseFloat(formData[`quantity_${row.key}`]) || 0;
-      const rate = parseFloat(formData[`unit_rate_${row.key}`]) || 0;
-      const amount = qty * rate;
-
-      const currentAmount = parseFloat(formData[`amount_${row.key}`]) || 0;
-      if (currentAmount !== amount) {
-         setFormData(prev => ({ ...prev, [`amount_${row.key}`]: amount.toFixed(2) }));
-      }
-
-      // Total Weight calculation (cost base)
-      if (row.key === 'total_weight') {
-        totalCost = amount;
-        return;
-      }
-      
-      // All other charges go to bill_charges
-      if (row.isDeduction) billCharges -= amount;
-      else billCharges += amount;
-    });
-
-    // Update total_cost and bill_charges, then calculate net_total
-    const newTotalCost = totalCost.toFixed(2);
-    const newBillCharges = billCharges.toFixed(2);
-    const netTotal = (totalCost + billCharges).toFixed(2);
-    
-    const currentTotalCost = parseFloat(formData.total_cost) || 0;
-    const currentBillCharges = parseFloat(formData.bill_charges) || 0;
-    const currentNetTotal = parseFloat(formData.net_total) || 0;
-    
-    if (currentTotalCost.toFixed(2) !== newTotalCost || currentBillCharges.toFixed(2) !== newBillCharges || currentNetTotal !== netTotal) {
-      setFormData(prev => ({ 
-        ...prev, 
-        total_cost: newTotalCost,
-        bill_charges: newBillCharges,
-        net_total: netTotal,
-        total_amount: netTotal
-      }));
-    }
-  };
-
-  const fetchSendersAndReceivers = async () => {
-    try {
-      const [sendersRes, receiversRes] = await Promise.all([
-        getSenderParties(),
-        getReceiverParties(),
-      ]);
-      const sendersData = sendersRes.data.data || sendersRes.data || [];
-      const receiversData = receiversRes.data.data || receiversRes.data || [];
-      setSendersList(Array.isArray(sendersData) ? sendersData : []);
-      setReceiversList(Array.isArray(receiversData) ? receiversData : []);
-    } catch (error) {
-      // Error silently handled
-    }
-  };
-
-  const fetchCargoDetails = async () => {
+  const fetchCargoDetails = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await getCargoDetails(id);
-      const cargoData = res.data.cargo || res.data.data || res.data;
-      
+      const [cargoRes, ...lookupResults] = await Promise.all([
+        getCargoDetails(id),
+        ...[getActiveShipmentMethods(), getActivePaymentMethods(), getActiveDeliveryTypes()].map((p) =>
+          p.catch(() => null)
+        ),
+      ]);
+      const [shippingList, paymentList, deliveryList] = lookupResults.map(listFrom);
+      setShippingMethods(shippingList);
+      setPaymentMethods(paymentList);
+      setDeliveryTypes(deliveryList);
+
+      const cargoData = cargoRes.data?.cargo || cargoRes.data?.data || cargoRes.data;
+      if (!cargoData || !cargoData.id) throw new Error('Cargo not found.');
       setCargo(cargoData);
-      
-      // Parse shipment method ID and delivery type ID from strings
-      const shippingMethodMap = {
-        'IND SEA': '1',
-        'IND AIR': '2',
-        'INTER SEA': '3',
-        'INTER AIR': '4',
-      };
-      
-      const deliveryTypeMap = {
-        'DOOR TO DOOR': '1',
-        'AIRPORT': '2',
-        'PORT': '3',
-      };
-      
-      const paymentMethodMap = {
-        'CASH': '1',
-        'CHEQUE': '2',
-        'TRANSFER': '3',
-      };
-      
-      const parsedFormData = {
-        branch_id: String(cargoData.branch_id || ''),
-        sender_id: String(cargoData.sender || cargoData.sender_id || ''),
-        receiver_id: String(cargoData.receiver || cargoData.receiver_id || ''),
-        shipping_method_id: String(shippingMethodMap[cargoData.shipping_method] || cargoData.shipping_method_id || '1'),
-        payment_method_id: String(paymentMethodMap[cargoData.payment_method] || cargoData.payment_method_id || '1'),
-        delivery_type_id: String(deliveryTypeMap[cargoData.delivery_type] || cargoData.delivery_type_id || '1'),
-        date: String(cargoData.date || ''),
-        time: formatTime(cargoData.time || '00:00'),
-        lrl_tracking_code: String(cargoData.lrl_tracking_code || cargoData.tracking_code || ''),
-        special_remarks: String(cargoData.special_remarks || ''),
-        total_cost: String(cargoData.total_cost ? parseFloat(cargoData.total_cost) : ''),
-        bill_charges: String(cargoData.bill_charges ? parseFloat(cargoData.bill_charges) : ''),
-        quantity_packing_charge: String(cargoData.quantity_packing_charge ? parseFloat(cargoData.quantity_packing_charge) : ''),
-        unit_rate_packing_charge: String(cargoData.unit_rate_packing_charge ? parseFloat(cargoData.unit_rate_packing_charge) : ''),
-        quantity_insurance: String(cargoData.quantity_insurance ? parseFloat(cargoData.quantity_insurance) : ''),
-        unit_rate_insurance: String(cargoData.unit_rate_insurance ? parseFloat(cargoData.unit_rate_insurance) : ''),
-        quantity_discount: String(cargoData.quantity_discount ? parseFloat(cargoData.quantity_discount) : ''),
-        unit_rate_discount: String(cargoData.unit_rate_discount ? parseFloat(cargoData.unit_rate_discount) : ''),
-        total_weight: String(cargoData.total_weight ? parseFloat(cargoData.total_weight) : ''),
-        // Add charge fields
-        no_of_boxes: String(cargoData.no_of_boxes || ''),
-        quantity_total_weight: String(cargoData.total_weight ? parseFloat(cargoData.total_weight) : ''),
-        quantity_duty: String(cargoData.quantity_duty ? parseFloat(cargoData.quantity_duty) : ''),
-        unit_rate_duty: String(cargoData.unit_rate_duty ? parseFloat(cargoData.unit_rate_duty) : ''),
-        amount_duty: String(cargoData.amount_duty ? parseFloat(cargoData.amount_duty) : ''),
-        amount_packing_charge: String(cargoData.amount_packing_charge ? parseFloat(cargoData.amount_packing_charge) : ''),
-        quantity_additional_packing_charge: String(cargoData.quantity_additional_packing_charge ? parseFloat(cargoData.quantity_additional_packing_charge) : ''),
-        unit_rate_additional_packing_charge: String(cargoData.unit_rate_additional_packing_charge ? parseFloat(cargoData.unit_rate_additional_packing_charge) : ''),
-        amount_additional_packing_charge: String(cargoData.amount_additional_packing_charge ? parseFloat(cargoData.amount_additional_packing_charge) : ''),
-        amount_insurance: String(cargoData.amount_insurance ? parseFloat(cargoData.amount_insurance) : ''),
-        quantity_awb_fee: String(cargoData.quantity_awb_fee ? parseFloat(cargoData.quantity_awb_fee) : ''),
-        unit_rate_awb_fee: String(cargoData.unit_rate_awb_fee ? parseFloat(cargoData.unit_rate_awb_fee) : ''),
-        amount_awb_fee: String(cargoData.amount_awb_fee ? parseFloat(cargoData.amount_awb_fee) : ''),
-        quantity_vat: String(cargoData.quantity_vat ? parseFloat(cargoData.quantity_vat) : ''),
-        unit_rate_vat: String(cargoData.unit_rate_vat ? parseFloat(cargoData.unit_rate_vat) : ''),
-        amount_vat: String(cargoData.amount_vat ? parseFloat(cargoData.amount_vat) : ''),
-        quantity_volume_weight: String(cargoData.quantity_volume_weight ? parseFloat(cargoData.quantity_volume_weight) : ''),
-        unit_rate_volume_weight: String(cargoData.unit_rate_volume_weight ? parseFloat(cargoData.unit_rate_volume_weight) : ''),
-        amount_volume_weight: String(cargoData.amount_volume_weight ? parseFloat(cargoData.amount_volume_weight) : ''),
-        quantity_other_charges: String(cargoData.quantity_other_charges ? parseFloat(cargoData.quantity_other_charges) : ''),
-        unit_rate_other_charges: String(cargoData.unit_rate_other_charges ? parseFloat(cargoData.unit_rate_other_charges) : ''),
-        amount_other_charges: String(cargoData.amount_other_charges ? parseFloat(cargoData.amount_other_charges) : ''),
-        amount_discount: String(cargoData.amount_discount ? parseFloat(cargoData.amount_discount) : ''),
-        net_total: String(cargoData.net_total ? parseFloat(cargoData.net_total) : ''),
-        total_amount: String(cargoData.total_amount ? parseFloat(cargoData.total_amount) : ''),
-      };
-      
-      setFormData(parsedFormData);
-      
-      // Parse box weights - handle array or object format
-      let boxWeightsData = {};
-      if (Array.isArray(cargoData.box_weight)) {
-        cargoData.box_weight.forEach((weight, idx) => {
-          boxWeightsData[(idx + 1).toString()] = weight;
-        });
-      } else if (typeof cargoData.box_weight === 'object') {
-        boxWeightsData = cargoData.box_weight;
-      }
-      
-      // Parse items from nested boxes structure
-      let boxesArray = [];
-      if (Array.isArray(cargoData.boxes)) {
-        boxesArray = cargoData.boxes.map((box, index) => {
-          const boxNum = (index + 1).toString();
-          const items = box.items && Array.isArray(box.items) ? box.items.map((item, idx) => ({
-            slno: item.slno || String(idx + 1),
-            name: item.name || '',
-            qty: item.qty || item.piece_no || '1',
-            weight: item.weight || '',
-            unit_price: item.unit_price || '0',
-            total_price: item.total_price || '0'
-          })) : [{ slno: '1', name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' }];
-          return {
-            weight: box.weight || boxWeightsData[boxNum] || '',
-            items: items
-          };
-        });
-      } else if (cargoData.boxes && typeof cargoData.boxes === 'object') {
-        Object.keys(cargoData.boxes).forEach(boxNum => {
-          const box = cargoData.boxes[boxNum];
-          const boxItems = box.items && Array.isArray(box.items) ? box.items.map((item, idx) => ({
-            slno: item.slno || String(idx + 1),
-            name: item.name || '',
-            qty: item.qty || item.piece_no || '1',
-            weight: item.weight || '',
-            unit_price: item.unit_price || '0',
-            total_price: item.total_price || '0'
-          })) : [{ slno: '1', name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' }];
-          boxesArray.push({
-            weight: box.weight || boxWeightsData[boxNum] || '',
-            items: boxItems
-          });
-        });
-      } else if (Array.isArray(cargoData.items)) {
-        // If no boxes, create one box with all items
-        const allItems = cargoData.items.map((item, idx) => ({
-          slno: item.slno || String(idx + 1),
-          name: item.name || '',
-          qty: item.qty || item.piece_no || '1',
-          weight: item.weight || '',
-          unit_price: item.unit_price || '0',
-          total_price: item.total_price || '0'
-        }));
-        boxesArray = [{
-          weight: cargoData.total_weight || boxWeightsData['1'] || '',
-          items: allItems
-        }];
-      } else {
-        // Default empty box
-        boxesArray = [{
-          weight: '',
-          items: [{ slno: '1', name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' }]
-        }];
-      }
-      
-      setBoxes(boxesArray);
-      
+
+      setFormData(buildForm(cargoData, { shipping: shippingList, payment: paymentList, delivery: deliveryList }));
+      setBoxes(parseBoxes(cargoData));
+      const nameOf = (relation, flatName) =>
+        (relation && typeof relation === 'object' ? relation.name : '') || flatName || '';
+      setPartyNames({
+        sender: nameOf(cargoData.sender, cargoData.sender_name),
+        receiver: nameOf(cargoData.receiver, cargoData.receiver_name),
+      });
     } catch (error) {
-      Alert.alert('Error', 'Could not load cargo details: ' + (error.message || 'Unknown error'));
+      Alert.alert('Error', getApiErrorMessage(error, 'Could not load cargo details.'));
       navigation.goBack();
     } finally {
       setLoading(false);
     }
+  }, [id, navigation]);
+
+  useEffect(() => {
+    if (!canEditCargo) {
+      Alert.alert('Not allowed', 'You do not have permission to edit cargo.');
+      navigation.goBack();
+      return;
+    }
+    fetchCargoDetails();
+    senders.refresh();
+    receivers.refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, canEditCargo]);
+
+  const setField = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
+
+  const handleDropdownSelect = (field, value) => setField(field, String(value));
+
+  const getDropdownLabel = (selectedId, list, fallbackName) => {
+    const item = list.find((d) => String(d.id) === String(selectedId));
+    if (item) return item.name;
+    return fallbackName || 'Select...';
   };
 
-  const handleInputChange = (field, value) => {
-    const numValue = parseFloat(value) || 0;
-    const newFormData = { ...formData, [field]: String(numValue) };
-    setFormData(newFormData);
-  };
-
-  const handleDropdownSelect = (field, id) => {
-    setFormData(prev => ({ ...prev, [field]: String(id) }));
-  };
-
-  const getDropdownLabel = (id, data) => {
-    if (!id) return 'Select...';
-    const item = data.find(d => String(d.id) === String(id));
-    return item ? item.name : 'Select...';
+  const partyLabel = (type) => {
+    const list = type === 'sender' ? senders.items : receivers.items;
+    const selectedId = formData[`${type}_id`];
+    const found = list.find((p) => String(p.id) === String(selectedId));
+    return found?.name || partyNames[type] || (selectedId ? `Customer #${selectedId}` : `Select ${type === 'sender' ? 'Sender' : 'Receiver'}`);
   };
 
   const formatNumericDisplay = (value) => {
-    if (!value || parseFloat(value) === 0) return '';
-    const num = parseFloat(value);
-    // Remove trailing zeros and decimal point if not needed
+    const num = toNumber(value);
+    if (!num) return '0';
     return num.toFixed(2).replace(/\.?0+$/, '');
   };
 
-  const addBox = () => {
-    const newBox = {
-      weight: '',
-      items: [{ slno: '1', name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' }]
-    };
-    setBoxes([...boxes, newBox]);
-  };
+  // --- Box / item editing (immutable updates) ---
+  const addBox = () => setBoxes((prev) => [...prev, { weight: '', items: [emptyItem()] }]);
 
   const removeBox = (index) => {
-    const newBoxes = [...boxes];
-    newBoxes.splice(index, 1);
-    setBoxes(newBoxes);
+    if (boxes.length <= 1) {
+      Alert.alert('Keep one box', 'A cargo bill needs at least one box.');
+      return;
+    }
+    Alert.alert('Remove Box', `Remove Box ${index + 1} and its items?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => setBoxes((prev) => prev.filter((_, i) => i !== index)) },
+    ]);
   };
 
-  const updateBoxWeight = (boxIndex, weight) => {
-    const newBoxes = [...boxes];
-    newBoxes[boxIndex].weight = weight;
-    setBoxes(newBoxes);
-  };
+  const updateBoxWeight = (boxIndex, weight) =>
+    setBoxes((prev) => prev.map((box, i) => (i === boxIndex ? { ...box, weight } : box)));
 
-  const addItem = (boxIndex) => {
-    const newBoxes = [...boxes];
-    const newSlno = String(newBoxes[boxIndex].items.length + 1);
-    newBoxes[boxIndex].items.push({ slno: newSlno, name: '', qty: '1', weight: '', unit_price: '0', total_price: '0' });
-    setBoxes(newBoxes);
-  };
+  const addItem = (boxIndex) =>
+    setBoxes((prev) => prev.map((box, i) => (
+      i === boxIndex ? { ...box, items: [...box.items, emptyItem(String(box.items.length + 1))] } : box
+    )));
 
-  const removeItem = (boxIndex, itemIndex) => {
-    const newBoxes = [...boxes];
-    newBoxes[boxIndex].items.splice(itemIndex, 1);
-    setBoxes(newBoxes);
-  };
+  const removeItem = (boxIndex, itemIndex) =>
+    setBoxes((prev) => prev.map((box, i) => (
+      i === boxIndex && box.items.length > 1 ? { ...box, items: box.items.filter((_, j) => j !== itemIndex) } : box
+    )));
 
-  const updateItem = (boxIndex, itemIndex, field, value) => {
-    const newBoxes = [...boxes];
-    newBoxes[boxIndex].items[itemIndex][field] = value;
-    setBoxes(newBoxes);
-  };
+  const updateItem = (boxIndex, itemIndex, field, value) =>
+    setBoxes((prev) => prev.map((box, i) => (
+      i === boxIndex
+        ? { ...box, items: box.items.map((item, j) => (j === itemIndex ? { ...item, [field]: value } : item)) }
+        : box
+    )));
 
-  const toggleBoxExpand = (boxNum) => {
-    setExpandedBoxes(prev => ({
-      ...prev,
-      [boxNum]: !prev[boxNum]
-    }));
+  const validate = () => {
+    if (!formData.sender_id) return 'Please select a sender.';
+    if (!formData.receiver_id) return 'Please select a receiver.';
+    if (!formData.shipping_method_id) return 'Please select a shipping method.';
+    if (!formData.payment_method_id) return 'Please select a payment method.';
+    if (!isValidDate(formData.date)) return 'Enter the date as YYYY-MM-DD.';
+    if (!isValidTime(formData.time)) return 'Enter the time as HH:MM (24-hour).';
+    if (boxes.length === 0) return 'Add at least one box.';
+    for (let i = 0; i < boxes.length; i++) {
+      if (toNumber(boxes[i].weight) <= 0) return `Enter a valid weight for Box ${i + 1}.`;
+      for (let j = 0; j < boxes[i].items.length; j++) {
+        if (!String(boxes[i].items[j].name || '').trim()) return `Enter a name for Item ${j + 1} in Box ${i + 1}.`;
+      }
+    }
+    return null;
   };
 
   const handleUpdate = async () => {
+    if (updating) return;
+    const problem = validate();
+    if (problem) {
+      Alert.alert('Check the form', problem);
+      return;
+    }
+
     try {
       setUpdating(true);
-      
-      // Convert boxes to flat items and box_weight
+
       const flatItems = [];
       const boxWeightsObj = {};
       boxes.forEach((box, index) => {
-        const boxNum = (index + 1).toString();
-        boxWeightsObj[boxNum] = box.weight;
-        box.items.forEach(item => {
+        const boxNum = String(index + 1);
+        boxWeightsObj[boxNum] = toNumber(box.weight);
+        box.items.forEach((item, itemIndex) => {
           flatItems.push({
-            slno: item.slno,
-            name: item.name,
-            piece_no: item.qty,
-            unit_price: parseFloat(item.unit_price || 0),
-            weight: parseFloat(item.weight || 0),
-            total_price: parseFloat(item.total_price || 0),
-            box_number: boxNum
+            slno: String(itemIndex + 1),
+            name: String(item.name || '').trim(),
+            piece_no: toNumber(item.qty) || 1,
+            unit_price: toNumber(item.unit_price),
+            weight: toNumber(item.weight),
+            total_price: toNumber(item.total_price),
+            box_number: boxNum,
           });
         });
       });
-      
-      // Calculate total weight from boxes
-      let totalWeight = 0;
-      for (const key in boxWeightsObj) {
-        totalWeight += parseFloat(boxWeightsObj[key] || 0);
-      }
-      
+
       const payload = {
-        ...formData,
-        branch_id: parseInt(formData.branch_id),
-        sender_id: parseInt(formData.sender_id),
-        receiver_id: parseInt(formData.receiver_id),
-        shipping_method_id: parseInt(formData.shipping_method_id),
-        payment_method_id: parseInt(formData.payment_method_id),
-        delivery_type_id: parseInt(formData.delivery_type_id),
-        total_cost: parseFloat(formData.total_cost),
-        bill_charges: parseFloat(formData.bill_charges),
-        quantity_other_charges: parseFloat(formData.quantity_other_charges),
-        unit_rate_other_charges: parseFloat(formData.unit_rate_other_charges),
-        quantity_packing_charge: parseFloat(formData.quantity_packing_charge),
-        unit_rate_packing_charge: parseFloat(formData.unit_rate_packing_charge),
-        quantity_insurance: parseFloat(formData.quantity_insurance),
-        unit_rate_insurance: parseFloat(formData.unit_rate_insurance),
-        quantity_discount: parseFloat(formData.quantity_discount),
-        unit_rate_discount: parseFloat(formData.unit_rate_discount),
+        branch_id: intOrNull(formData.branch_id),
+        sender_id: intOrNull(formData.sender_id),
+        receiver_id: intOrNull(formData.receiver_id),
+        shipping_method_id: intOrNull(formData.shipping_method_id),
+        payment_method_id: intOrNull(formData.payment_method_id),
+        delivery_type_id: intOrNull(formData.delivery_type_id),
+        date: formData.date,
+        time: toTimeInput(formData.time),
+        lrl_tracking_code: formData.lrl_tracking_code,
+        special_remarks: formData.special_remarks,
+        no_of_boxes: boxes.length,
         total_weight: totalWeight,
-        // Add charge fields
-        no_of_boxes: parseInt(formData.no_of_boxes),
-        quantity_total_weight: parseFloat(formData.quantity_total_weight),
-        quantity_duty: parseFloat(formData.quantity_duty),
-        unit_rate_duty: parseFloat(formData.unit_rate_duty),
-        amount_duty: parseFloat(formData.amount_duty),
-        quantity_packing_charge: parseFloat(formData.quantity_packing_charge),
-        unit_rate_packing_charge: parseFloat(formData.unit_rate_packing_charge),
-        amount_packing_charge: parseFloat(formData.amount_packing_charge),
-        quantity_additional_packing_charge: parseFloat(formData.quantity_additional_packing_charge),
-        unit_rate_additional_packing_charge: parseFloat(formData.unit_rate_additional_packing_charge),
-        amount_additional_packing_charge: parseFloat(formData.amount_additional_packing_charge),
-        quantity_insurance: parseFloat(formData.quantity_insurance),
-        unit_rate_insurance: parseFloat(formData.unit_rate_insurance),
-        amount_insurance: parseFloat(formData.amount_insurance),
-        quantity_awb_fee: parseFloat(formData.quantity_awb_fee),
-        unit_rate_awb_fee: parseFloat(formData.unit_rate_awb_fee),
-        amount_awb_fee: parseFloat(formData.amount_awb_fee),
-        quantity_vat: parseFloat(formData.quantity_vat),
-        unit_rate_vat: parseFloat(formData.unit_rate_vat),
-        amount_vat: parseFloat(formData.amount_vat),
-        quantity_volume_weight: parseFloat(formData.quantity_volume_weight),
-        unit_rate_volume_weight: parseFloat(formData.unit_rate_volume_weight),
-        amount_volume_weight: parseFloat(formData.amount_volume_weight),
-        quantity_other_charges: parseFloat(formData.quantity_other_charges),
-        unit_rate_other_charges: parseFloat(formData.unit_rate_other_charges),
-        amount_other_charges: parseFloat(formData.amount_other_charges),
-        quantity_discount: parseFloat(formData.quantity_discount),
-        unit_rate_discount: parseFloat(formData.unit_rate_discount),
-        amount_discount: parseFloat(formData.amount_discount),
-        net_total: parseFloat(formData.net_total),
-        total_amount: parseFloat(formData.total_amount),
+        quantity_total_weight: totalWeight,
         items: flatItems,
         box_weight: boxWeightsObj,
       };
-      
+      if (hasValue(formData.vat_percentage)) payload.vat_percentage = toNumber(formData.vat_percentage);
+
+      CHARGE_ROWS.forEach(({ key, readOnlyQty }) => {
+        if (!readOnlyQty) payload[`quantity_${key}`] = toNumber(formData[`quantity_${key}`]);
+        payload[`unit_rate_${key}`] = toNumber(formData[`unit_rate_${key}`]);
+      });
+      // amounts, total_cost, bill_charges, vat_cost (used by the printed bill), net_total
+      Object.entries(charges).forEach(([key, value]) => { payload[key] = toNumber(value); });
+
+      // Never send null ids (e.g. an unknown delivery type) - that would clear the field.
+      Object.keys(payload).forEach((key) => { if (payload[key] === null) delete payload[key]; });
+
       const response = await updateCargo(id, payload);
+      if (response.data?.success === false) {
+        Alert.alert('Error', response.data?.message || 'Failed to update cargo');
+        return;
+      }
       Alert.alert('Success', 'Cargo updated successfully', [
         { text: 'OK', onPress: () => navigation.goBack() }
       ]);
     } catch (error) {
-      Alert.alert('Error', 'Failed to update cargo');
+      Alert.alert('Error', getApiErrorMessage(error, 'Failed to update cargo'));
     } finally {
       setUpdating(false);
     }
@@ -566,8 +454,8 @@ export default function CargoEditScreen() {
                 style={[styles.chargeInput, item.readOnlyQty && styles.readOnlyChargeInput]}
                 placeholder="0"
                 keyboardType="numeric"
-                value={formData[qtyKey] ? String(parseFloat(formData[qtyKey])) : ''}
-                onChangeText={(t) => setFormData(prev => ({ ...prev, [qtyKey]: t }))}
+                value={item.readOnlyQty ? String(totalWeight) : String(formData[qtyKey] ?? '')}
+                onChangeText={(t) => setField(qtyKey, t)}
                 editable={!item.readOnlyQty}
                 placeholderTextColor="#D1D5DB"
             />
@@ -579,8 +467,8 @@ export default function CargoEditScreen() {
                 style={styles.chargeInput}
                 placeholder="0.00"
                 keyboardType="decimal-pad"
-                value={formData[rateKey] ? String(parseFloat(formData[rateKey])) : ''}
-                onChangeText={(t) => setFormData(prev => ({ ...prev, [rateKey]: t }))}
+                value={String(formData[rateKey] ?? '')}
+                onChangeText={(t) => setField(rateKey, t)}
                 placeholderTextColor="#D1D5DB"
             />
         </View>
@@ -588,7 +476,7 @@ export default function CargoEditScreen() {
         {/* Calculated Amount */}
         <View style={styles.colAmount}>
              <Text style={styles.chargeAmountText}>
-                {formatNumericDisplay(formData[amountKey])}
+                {item.isDeduction && toNumber(charges[amountKey]) > 0 ? '-' : ''}{formatNumericDisplay(charges[amountKey])}
              </Text>
         </View>
       </View>
@@ -627,9 +515,7 @@ export default function CargoEditScreen() {
               onPress={() => setSenderModalVisible(true)}
             >
               <Text style={styles.dropdownText}>
-                {formData.sender_id && sendersList.find(s => String(s.id) === String(formData.sender_id))
-                  ? sendersList.find(s => String(s.id) === String(formData.sender_id)).name
-                  : 'Select Sender'}
+                {partyLabel('sender')}
               </Text>
               <MaterialCommunityIcons name="chevron-down" size={20} color={colors.secondary} />
             </TouchableOpacity>
@@ -643,9 +529,7 @@ export default function CargoEditScreen() {
               onPress={() => setReceiverModalVisible(true)}
             >
               <Text style={styles.dropdownText}>
-                {formData.receiver_id && receiversList.find(r => String(r.id) === String(formData.receiver_id))
-                  ? receiversList.find(r => String(r.id) === String(formData.receiver_id)).name
-                  : 'Select Receiver'}
+                {partyLabel('receiver')}
               </Text>
               <MaterialCommunityIcons name="chevron-down" size={20} color={colors.secondary} />
             </TouchableOpacity>
@@ -658,7 +542,7 @@ export default function CargoEditScreen() {
               style={styles.dropdownInput}
               onPress={() => setShippingMethodModalVisible(true)}
             >
-              <Text style={styles.dropdownText}>{getDropdownLabel(formData.shipping_method_id, shippingMethods)}</Text>
+              <Text style={styles.dropdownText}>{getDropdownLabel(formData.shipping_method_id, shippingMethods, labelOf(cargo?.shipping_method))}</Text>
               <MaterialCommunityIcons name="chevron-down" size={20} color={colors.secondary} />
             </TouchableOpacity>
           </View>
@@ -670,7 +554,7 @@ export default function CargoEditScreen() {
               style={styles.dropdownInput}
               onPress={() => setPaymentMethodModalVisible(true)}
             >
-              <Text style={styles.dropdownText}>{getDropdownLabel(formData.payment_method_id, paymentMethods)}</Text>
+              <Text style={styles.dropdownText}>{getDropdownLabel(formData.payment_method_id, paymentMethods, labelOf(cargo?.payment_method))}</Text>
               <MaterialCommunityIcons name="chevron-down" size={20} color={colors.secondary} />
             </TouchableOpacity>
           </View>
@@ -682,7 +566,7 @@ export default function CargoEditScreen() {
               style={styles.dropdownInput}
               onPress={() => setDeliveryTypeModalVisible(true)}
             >
-              <Text style={styles.dropdownText}>{getDropdownLabel(formData.delivery_type_id, deliveryTypes)}</Text>
+              <Text style={styles.dropdownText}>{getDropdownLabel(formData.delivery_type_id, deliveryTypes, labelOf(cargo?.delivery_type))}</Text>
               <MaterialCommunityIcons name="chevron-down" size={20} color={colors.secondary} />
             </TouchableOpacity>
           </View>
@@ -705,96 +589,39 @@ export default function CargoEditScreen() {
               style={styles.input}
               placeholder="HH:MM"
               value={formData.time}
-              onChangeText={(value) => setFormData(prev => ({ ...prev, time: formatTime(value) }))}
+              onChangeText={(value) => setField('time', value.replace(/[^0-9:]/g, '').slice(0, 5))}
+              onBlur={() => setField('time', toTimeInput(formData.time) || formData.time)}
+              keyboardType="numbers-and-punctuation"
             />
           </View>
         </View>
 
-        {/* Sender Modal */}
-        <Modal
+        {/* Sender / Receiver pickers: searchable and paginated (the old modal only
+            listed the first page in a non-scrolling view) */}
+        <BottomSheetSelect
           visible={senderModalVisible}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setSenderModalVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setSenderModalVisible(false)}
-          >
-            <View style={styles.modalContent}>
-              <Text style={styles.modalTitle}>Select Sender</Text>
-              {sendersList.map((sender) => (
-                <TouchableOpacity
-                  key={sender.id}
-                  style={[
-                    styles.modalOption,
-                    String(formData.sender_id) === String(sender.id) && styles.modalOptionSelected,
-                  ]}
-                  onPress={() => {
-                    handleDropdownSelect('sender_id', sender.id);
-                    setSenderModalVisible(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalOptionText,
-                      String(formData.sender_id) === String(sender.id) && styles.modalOptionTextSelected,
-                    ]}
-                  >
-                    {sender.name}
-                  </Text>
-                  {String(formData.sender_id) === String(sender.id) && (
-                    <MaterialCommunityIcons name="check" size={20} color={colors.primary} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
-          </TouchableOpacity>
-        </Modal>
-
-        {/* Receiver Modal */}
-        <Modal
+          title="Select Sender"
+          data={senders.items}
+          onClose={() => setSenderModalVisible(false)}
+          onSelect={(party) => {
+            handleDropdownSelect('sender_id', party.id);
+            setPartyNames((prev) => ({ ...prev, sender: party.name }));
+          }}
+          onEndReached={senders.loadMore}
+          loadingMore={senders.loadingMore}
+        />
+        <BottomSheetSelect
           visible={receiverModalVisible}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setReceiverModalVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setReceiverModalVisible(false)}
-          >
-            <View style={styles.modalContent}>
-              <Text style={styles.modalTitle}>Select Receiver</Text>
-              {receiversList.map((receiver) => (
-                <TouchableOpacity
-                  key={receiver.id}
-                  style={[
-                    styles.modalOption,
-                    String(formData.receiver_id) === String(receiver.id) && styles.modalOptionSelected,
-                  ]}
-                  onPress={() => {
-                    handleDropdownSelect('receiver_id', receiver.id);
-                    setReceiverModalVisible(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalOptionText,
-                      String(formData.receiver_id) === String(receiver.id) && styles.modalOptionTextSelected,
-                    ]}
-                  >
-                    {receiver.name}
-                  </Text>
-                  {String(formData.receiver_id) === String(receiver.id) && (
-                    <MaterialCommunityIcons name="check" size={20} color={colors.primary} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
-          </TouchableOpacity>
-        </Modal>
+          title="Select Receiver"
+          data={receivers.items}
+          onClose={() => setReceiverModalVisible(false)}
+          onSelect={(party) => {
+            handleDropdownSelect('receiver_id', party.id);
+            setPartyNames((prev) => ({ ...prev, receiver: party.name }));
+          }}
+          onEndReached={receivers.loadMore}
+          loadingMore={receivers.loadingMore}
+        />
 
         {/* Shipping Method Modal */}
         <Modal
@@ -1060,7 +887,7 @@ export default function CargoEditScreen() {
             <View style={styles.chargesFooterRow}>
                  <Text style={styles.chargesFooterLabel}>No. Of Boxes</Text>
                  <View style={styles.boxCountContainer}>
-                     <Text style={styles.boxCountText}>{formData.no_of_boxes ? formData.no_of_boxes : '0'}</Text>
+                     <Text style={styles.boxCountText}>{boxes.length}</Text>
                  </View>
             </View>
 
@@ -1068,7 +895,7 @@ export default function CargoEditScreen() {
             <View style={[styles.chargesFooterRow, {marginTop: 15}]}>
                  <Text style={styles.totalLabel}>Total Amount</Text>
                  <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
-                    <Text style={styles.totalValue}>{formatNumericDisplay(formData.net_total)}</Text>
+                    <Text style={styles.totalValue}>{formatNumericDisplay(charges.net_total)}</Text>
                     <Text style={styles.currency}> SAR</Text>
                  </View>
             </View>
@@ -1083,7 +910,7 @@ export default function CargoEditScreen() {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>Total Cost</Text>
                 <View style={styles.readOnlyInput}>
-                  <Text style={styles.readOnlyText}>{formatNumericDisplay(formData.total_cost)}</Text>
+                  <Text style={styles.readOnlyText}>{formatNumericDisplay(charges.total_cost)}</Text>
                 </View>
               </View>
             </View>
@@ -1091,7 +918,7 @@ export default function CargoEditScreen() {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>Bill Charges</Text>
                 <View style={styles.readOnlyInput}>
-                  <Text style={styles.readOnlyText}>{formatNumericDisplay(formData.bill_charges)}</Text>
+                  <Text style={styles.readOnlyText}>{formatNumericDisplay(charges.bill_charges)}</Text>
                 </View>
               </View>
             </View>
@@ -1099,7 +926,7 @@ export default function CargoEditScreen() {
 
           <View style={styles.netTotalContainer}>
             <Text style={styles.netTotalLabel}>Net Total</Text>
-            <Text style={styles.netTotalValue}>{formatNumericDisplay(formData.net_total)}</Text>
+            <Text style={styles.netTotalValue}>{formatNumericDisplay(charges.net_total)}</Text>
           </View>
         </View>
 

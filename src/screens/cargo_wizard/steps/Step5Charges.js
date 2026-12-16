@@ -1,70 +1,32 @@
 import React, { useEffect, useState } from 'react';
+import { CHARGE_ROWS, computeCharges, sumBoxWeights } from '../../../utils/cargoCharges';
 import { View, Text, StyleSheet, TextInput, ScrollView, Platform } from 'react-native';
 import colors from '../../../styles/colors';
 
 export default function Step5Charges({ data, update }) {
   const [focusedField, setFocusedField] = useState(null);
 
-  // Configuration of all Charge Rows
-  const chargeRows = [
-    { label: 'Total Weight', key: 'total_weight', readOnlyQty: true }, 
-    { label: 'Duty', key: 'duty' },
-    { label: 'Packing Charge', key: 'packing_charge' },
-    { label: 'Additional Packing Charges', key: 'additional_packing_charge' },
-    { label: 'Insurance', key: 'insurance' },
-    { label: 'AWB Fee', key: 'awb_fee' },
-    { label: 'VAT Amount', key: 'vat' },
-    { label: 'Volume Weight', key: 'volume_weight' },
-    { label: 'Other Charges', key: 'other_charges' },
-    { label: 'Discount', key: 'discount', isDeduction: true },
-  ];
+  const chargeRows = CHARGE_ROWS;
 
-  // --- 1. AUTO-CALCULATE WEIGHT & BOX COUNT ---
+  // Derived values: box count, total weight (Total Weight row qty) and every amount,
+  // computed by the same function used on submit and in the edit screen.
+  const boxes = data.boxes || [];
+  const boxCount = boxes.length;
+  const totalWeight = sumBoxWeights(boxes);
+  const charges = computeCharges({ ...data, quantity_total_weight: totalWeight });
+
+  // Mirror the derived values into the form (Review + submit read them).
   useEffect(() => {
-    const boxes = data.boxes || []; 
-    const boxCount = boxes.length;
-    const totalWeight = boxes.reduce((sum, box) => sum + (parseFloat(box.weight) || 0), 0);
-
-    if (String(data.no_of_boxes) !== String(boxCount)) {
-        update('no_of_boxes', String(boxCount));
-    }
-    
-    if (parseFloat(data.quantity_total_weight || 0) !== totalWeight) {
-        update('quantity_total_weight', String(totalWeight));
-    }
-  }, [data.boxes]); 
-
-  // --- 2. CALCULATION ENGINE ---
-  useEffect(() => {
-    calculateAll();
-  }, [
-    ...chargeRows.map(r => data[`quantity_${r.key}`]),
-    ...chargeRows.map(r => data[`unit_rate_${r.key}`]),
-  ]);
-
-  const calculateAll = () => {
-    let grandTotal = 0;
-
-    chargeRows.forEach(row => {
-      const qty = parseFloat(data[`quantity_${row.key}`]) || 0;
-      const rate = parseFloat(data[`unit_rate_${row.key}`]) || 0;
-      const amount = qty * rate;
-
-      const currentAmount = parseFloat(data[`amount_${row.key}`]) || 0;
-      if (currentAmount !== amount) {
-         update(`amount_${row.key}`, amount.toFixed(2));
-      }
-
-      if (row.isDeduction) grandTotal -= amount;
-      else grandTotal += amount;
+    const derived = {
+      no_of_boxes: String(boxCount),
+      quantity_total_weight: String(totalWeight),
+      ...charges,
+    };
+    Object.entries(derived).forEach(([key, value]) => {
+      if (String(data[key] ?? '') !== String(value)) update(key, value);
     });
-
-    const currentTotal = parseFloat(data.net_total) || 0;
-    if (currentTotal.toFixed(2) !== grandTotal.toFixed(2)) {
-      update('net_total', grandTotal.toFixed(2));
-      update('total_amount', grandTotal.toFixed(2));
-    }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxCount, totalWeight, ...Object.values(charges)]);
 
   // --- RENDER HELPERS ---
 
@@ -97,7 +59,7 @@ export default function Step5Charges({ data, update }) {
                 ]}
                 placeholder="0"
                 keyboardType="numeric"
-                value={String(data[qtyKey] || '')}
+                value={item.readOnlyQty ? String(totalWeight) : String(data[qtyKey] ?? '')}
                 onChangeText={(t) => update(qtyKey, t)}
                 editable={!item.readOnlyQty}
                 onFocus={() => setFocusedField(qtyKey)}
@@ -112,7 +74,7 @@ export default function Step5Charges({ data, update }) {
                 style={[styles.input, focusedField === rateKey && styles.focusedInput]}
                 placeholder="0.00"
                 keyboardType="decimal-pad"
-                value={String(data[rateKey] || '')}
+                value={String(data[rateKey] ?? '')}
                 onChangeText={(t) => update(rateKey, t)}
                 onFocus={() => setFocusedField(rateKey)}
                 onBlur={() => setFocusedField(null)}
@@ -123,7 +85,7 @@ export default function Step5Charges({ data, update }) {
         {/* Calculated Amount */}
         <View style={styles.colAmount}>
              <Text style={[styles.amountText, item.isDeduction && styles.deductionAmount]}>
-                {item.isDeduction && parseFloat(data[amountKey] || 0) > 0 ? '-' : ''}{data[amountKey] ? parseFloat(data[amountKey]).toFixed(2) : '0.00'}
+                {item.isDeduction && parseFloat(charges[amountKey]) > 0 ? '-' : ''}{charges[amountKey]}
              </Text>
         </View>
       </View>
@@ -136,12 +98,12 @@ export default function Step5Charges({ data, update }) {
       <View style={styles.quickSummary}>
         <View style={styles.summaryItem}>
           <Text style={styles.summaryLabel}>Boxes</Text>
-          <Text style={styles.summaryValue}>{data.no_of_boxes || '0'}</Text>
+          <Text style={styles.summaryValue}>{boxCount}</Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryItem}>
           <Text style={styles.summaryLabel}>Weight</Text>
-          <Text style={styles.summaryValue}>{data.quantity_total_weight || '0'} KG</Text>
+          <Text style={styles.summaryValue}>{totalWeight.toFixed(2)} KG</Text>
         </View>
       </View>
 
@@ -161,7 +123,7 @@ export default function Step5Charges({ data, update }) {
         <View style={styles.footerRow}>
              <Text style={styles.footerLabel}>No. Of Boxes</Text>
              <View style={styles.boxCountContainer}>
-                 <Text style={styles.boxCountText}>{data.no_of_boxes || '0'}</Text>
+                 <Text style={styles.boxCountText}>{boxCount}</Text>
              </View>
         </View>
 
@@ -169,7 +131,7 @@ export default function Step5Charges({ data, update }) {
         <View style={[styles.footerRow, {marginTop: 15}]}>
              <Text style={styles.totalLabel}>Total Amount</Text>
              <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
-                <Text style={styles.totalValue}>{data.net_total || '0.00'}</Text>
+                <Text style={styles.totalValue}>{charges.net_total}</Text>
                 <Text style={styles.currency}> SAR</Text>
              </View>
         </View>

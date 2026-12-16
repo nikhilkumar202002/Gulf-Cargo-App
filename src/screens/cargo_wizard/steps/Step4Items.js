@@ -27,28 +27,22 @@ export default function Step4Items({ data, update }) {
         {
           text: "Remove",
           style: "destructive",
-          onPress: () => {
-            const newBoxes = [...data.boxes];
-            newBoxes.splice(index, 1);
-            update('boxes', newBoxes);
-          }
+          onPress: () => update('boxes', data.boxes.filter((_, i) => i !== index))
         }
       ]
     );
   };
 
+  // Immutable updates: the old code mutated box/item objects shared with the previous state.
   const updateBoxField = (boxIndex, field, value) => {
-    const newBoxes = [...data.boxes];
-    newBoxes[boxIndex][field] = value;
-    update('boxes', newBoxes);
+    update('boxes', data.boxes.map((box, i) => (i === boxIndex ? { ...box, [field]: value } : box)));
   };
 
   // --- ITEM ACTIONS ---
   const addItem = (boxIndex) => {
-    const newBoxes = [...data.boxes];
-    // Add new item structure
-    newBoxes[boxIndex].items.push({ name: '', qty: '1', weight: '' });
-    update('boxes', newBoxes);
+    update('boxes', data.boxes.map((box, i) => (
+      i === boxIndex ? { ...box, items: [...box.items, { name: '', qty: '1', weight: '' }] } : box
+    )));
   };
 
   const removeItem = (boxIndex, itemIndex) => {
@@ -56,15 +50,17 @@ export default function Step4Items({ data, update }) {
       Alert.alert("Keep one item", `Box ${boxIndex + 1} must have at least one item.`);
       return;
     }
-    const newBoxes = [...data.boxes];
-    newBoxes[boxIndex].items.splice(itemIndex, 1);
-    update('boxes', newBoxes);
+    update('boxes', data.boxes.map((box, i) => (
+      i === boxIndex ? { ...box, items: box.items.filter((_, j) => j !== itemIndex) } : box
+    )));
   };
 
   const updateItem = (boxIndex, itemIndex, field, value) => {
-    const newBoxes = [...data.boxes];
-    newBoxes[boxIndex].items[itemIndex][field] = value;
-    update('boxes', newBoxes);
+    update('boxes', data.boxes.map((box, i) => (
+      i === boxIndex
+        ? { ...box, items: box.items.map((item, j) => (j === itemIndex ? { ...item, [field]: value } : item)) }
+        : box
+    )));
   };
 
   // Helper to calculate summary

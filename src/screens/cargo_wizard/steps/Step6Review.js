@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
+import { computeCharges, sumBoxWeights } from '../../../utils/cargoCharges';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import colors from '../../../styles/colors';
 
@@ -16,16 +17,17 @@ export default function Step6Review({ data }) {
   };
 
   // Financial Calculations
-  const subtotalValue = parseFloat(data.amount_total_weight) || 0;
-  const otherChargeKeys = ['duty', 'packing_charge', 'additional_packing_charge', 'insurance', 'awb_fee', 'volume_weight', 'other_charges'];
-  const billChargesValue = otherChargeKeys.reduce((sum, key) => sum + (parseFloat(data[`amount_${key}`]) || 0), 0);
+  // Same maths as the Charges step and the submit payload
+  const charges = computeCharges({ ...data, quantity_total_weight: sumBoxWeights(data.boxes) });
+  const subtotalValue = parseFloat(charges.total_cost);
+  const billChargesValue = parseFloat(charges.bill_charges);
   
   // Additional calculations for API fields
   const totalCost = subtotalValue;
   const billCharges = billChargesValue;
-  const vatCost = parseFloat(data.amount_vat) || 0; // Only use if provided
-  const discountAmount = parseFloat(data.amount_discount) || 0;
-  const netTotal = totalCost + billCharges + vatCost - discountAmount;
+  const vatCost = parseFloat(charges.vat_cost);
+  const discountAmount = parseFloat(charges.amount_discount);
+  const netTotal = parseFloat(charges.net_total);
   
   // Flatten Items for display
   const allItems = data.boxes ? data.boxes.flatMap((box, boxIndex) => 

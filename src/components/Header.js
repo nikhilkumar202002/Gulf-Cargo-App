@@ -5,38 +5,24 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useUser } from '../context/UserContext';
 import colors from '../styles/colors';
 
 const Header = () => {
-  const { userData, setUserData } = useUser();
+  const { userData, clearSession } = useUser();
   const navigation = useNavigation();
   const [menuVisible, setMenuVisible] = useState(false);
 
-  // The API response puts data inside a "user" object.
-  // We try to access userData.user first. If that doesn't exist, we fallback to userData.
-  const currentUser = userData?.user || userData || {};
+  // userData is always the flat, normalized user (see UserContext.normalizeUser)
+  const currentUser = userData || {};
 
   const toggleMenu = () => setMenuVisible(!menuVisible);
   const closeMenu = () => setMenuVisible(false);
 
   const performLogout = async () => {
     closeMenu();
-    try {
-      await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
-      await AsyncStorage.removeItem('userToken');
-    } catch (e) {
-      console.error('Logout error:', e);
-    } finally {
-      setUserData({
-        name: '',
-        branchName: '',
-        email: '',
-        profilePic: null,
-      });
-      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-    }
+    await clearSession();
+    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
   };
 
   const handleLogout = () => {
@@ -123,7 +109,7 @@ const Header = () => {
                   <View style={styles.menuIdentity}>
                   <Text style={styles.userName}>{currentUser.name || 'User'}</Text>
                   <Text style={styles.userEmail}>{currentUser.email}</Text>
-                  <Text style={styles.userRole}>{currentUser.role?.name}</Text>
+                  <Text style={styles.userRole}>{currentUser.role_name}</Text>
                   </View>
                 </View>
                 

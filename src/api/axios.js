@@ -1,5 +1,10 @@
 import axios from "axios";
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resetToLogin } from '../navigation/navigationRef';
+
+const SESSION_KEYS = ['userToken', 'session_start', 'last_activity'];
+const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
+const ONE_MONTH = 30 * 24 * 60 * 60 * 1000;
 
 const API = axios.create({
   baseURL: "https://api.gulfcargoksa.com/public/api",
@@ -13,28 +18,48 @@ const API = axios.create({
   },
 });
 
+const expireSession = async (reason) => {
+  try {
+    await AsyncStorage.multiRemove(SESSION_KEYS);
+  } catch (e) {
+    // ignore storage errors, still send the user to Login
+  }
+  resetToLogin(reason);
+};
+
 // --- REQUEST INTERCEPTOR ---
 API.interceptors.request.use(
   async (config) => {
-    const token = await AsyncStorage.getItem('userToken');
-    const sessionStart = await AsyncStorage.getItem('session_start');
-    const lastActivity = await AsyncStorage.getItem('last_activity');
-    
-    // Login must never inherit a stale token from a previous session.
-    if (token && !config.skipAuth) {
-      const now = Date.now();
-      const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
-      const ONE_MONTH = 30 * 24 * 60 * 60 * 1000;
+    // Never serve GET responses from the native HTTP cache (iOS NSURLCache /
+    // Android OkHttp) or an edge cache: records edited from the web app must
+    // show up here immediately. The timestamp param makes every URL unique.
+    if ((config.method || 'get').toLowerCase() === 'get') {
+      config.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
+      config.headers.Pragma = 'no-cache';
+      config.headers.Expires = '0';
+      config.params = { ...(config.params || {}), _t: Date.now() };
+    }
 
-      // Local Inactivity check
-      if (lastActivity && (now - parseInt(lastActivity) > ONE_WEEK)) {
-        await AsyncStorage.clear();
+    // Login must never inherit a stale token from a previous session.
+    if (config.skipAuth) return config;
+
+    const stored = Object.fromEntries(await AsyncStorage.multiGet(SESSION_KEYS));
+    const token = stored.userToken;
+
+    if (token) {
+      const now = Date.now();
+      const lastActivity = parseInt(stored.last_activity, 10);
+      const sessionStart = parseInt(stored.session_start, 10);
+
+      // Local inactivity check
+      if (lastActivity && now - lastActivity > ONE_WEEK) {
+        await expireSession();
         return Promise.reject(new Error("SESSION_EXPIRED_INACTIVITY"));
       }
 
-      // Local Absolute Session check
-      if (sessionStart && (now - parseInt(sessionStart) > ONE_MONTH)) {
-        await AsyncStorage.clear();
+      // Local absolute session check
+      if (sessionStart && now - sessionStart > ONE_MONTH) {
+        await expireSession();
         return Promise.reject(new Error("SESSION_EXPIRED_MONTHLY"));
       }
 
@@ -46,13 +71,13 @@ API.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// --- RESPONSE INTERCEPTOR (New Fix for 401) ---
+// --- RESPONSE INTERCEPTOR ---
 API.interceptors.response.use(
   (response) => response,
   async (error) => {
-  
-    if (error.response && error.response.status === 401) {
-      await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
+    // A 401 on the login call itself means wrong credentials, not an expired session.
+    if (error.response?.status === 401 && !error.config?.skipAuth) {
+      await expireSession();
     }
     return Promise.reject(error);
   }

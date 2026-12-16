@@ -9,32 +9,51 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { login, getProfile } from '../api/auth'; 
 import { useUser } from '../context/UserContext'; 
 import { LinearGradient } from 'expo-linear-gradient'; 
+import SkeletonLoader from '../components/SkeletonLoader';
+import { getApiErrorMessage } from '../utils/apiError';
+import { APP_VERSION } from '../config';
 
 const { width, height } = Dimensions.get('window');
-const APP_VERSION = "v1.0.2"; 
 
 export default function LoginScreen({ navigation }) { 
-  const { setUserData } = useUser(); 
+  const { setUserFromApi } = useUser(); 
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [showPassword, setShowPassword] = useState(false); 
   const [isFocused, setIsFocused] = useState(null);
 
+  // Restore a saved session. The profile MUST be loaded before entering the app:
+  // role, branch and name all come from it (without it admins lose Edit, the
+  // wizard has no branch and new customers get created in the wrong branch).
   useEffect(() => {
+    let cancelled = false;
     const checkExistingSession = async () => {
-      const token = await AsyncStorage.getItem('userToken');
-      const lastActivity = await AsyncStorage.getItem('last_activity');
-      const now = Date.now();
-      const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
+      try {
+        const [[, token], [, lastActivity]] = await AsyncStorage.multiGet(['userToken', 'last_activity']);
+        const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
+        const isFresh = token && lastActivity && (Date.now() - parseInt(lastActivity, 10) < ONE_WEEK);
+        if (!isFresh) return;
 
-      if (token && lastActivity && (now - parseInt(lastActivity) < ONE_WEEK)) {
-        navigation.replace('Dashboard');
+        try {
+          const profileResponse = await getProfile();
+          if (cancelled) return;
+          setUserFromApi(profileResponse.data);
+          navigation.replace('Dashboard');
+        } catch (error) {
+          // 401 is handled globally (token cleared, stay here). If we are merely
+          // offline, still let the user in: the Dashboard reloads the profile.
+          if (!cancelled && !error.response) navigation.replace('Dashboard');
+        }
+      } finally {
+        if (!cancelled) setCheckingSession(false);
       }
     };
     checkExistingSession();
-  }, [navigation]);
+    return () => { cancelled = true; };
+  }, [navigation, setUserFromApi]);
 
   const handleLogin = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -46,50 +65,42 @@ export default function LoginScreen({ navigation }) {
     setLoading(true);
     try {
       const loginResponse = await login(normalizedEmail, password);
-      if (loginResponse.data.success) { 
-        const token = loginResponse.data.token;
+      if (loginResponse.data?.success && loginResponse.data?.token) { 
         const nowTimestamp = Date.now().toString();
-        await AsyncStorage.setItem('userToken', token); 
-        await AsyncStorage.setItem('session_start', nowTimestamp); 
-        await AsyncStorage.setItem('last_activity', nowTimestamp);
+        await AsyncStorage.multiSet([
+          ['userToken', loginResponse.data.token],
+          ['session_start', nowTimestamp],
+          ['last_activity', nowTimestamp],
+        ]);
 
         const profileResponse = await getProfile();
-        const user = profileResponse.data.user || profileResponse.data.data;
+        const user = profileResponse.data?.user || profileResponse.data?.data || profileResponse.data;
 
         if (user && user.id) {
-            setUserData({
-                id: user.id,
-                branch_id: user.branch?.id,
-                branchName: user.branch?.name || 'No Branch',
-                name: user.name,
-                email: user.email,
-                profilePic: user.profile_pic,
-                role: user.role
-            });
-            navigation.replace('Dashboard'); 
+          setUserFromApi(user);
+          navigation.replace('Dashboard'); 
+        } else {
+          await AsyncStorage.multiRemove(['userToken', 'session_start', 'last_activity']);
+          Alert.alert('Sign In Failed', 'Your account profile could not be loaded. Please contact your administrator.');
         }
       } else {
-        Alert.alert('Login Failed', loginResponse.data.message || 'Invalid credentials');
+        Alert.alert('Login Failed', loginResponse.data?.message || 'Invalid credentials');
       }
     } catch (error) {
-      const serverMessage = error.response?.data?.message;
-      const message = serverMessage
-        || (error.code === 'ECONNABORTED'
-          ? 'The server took too long to respond. Please try again.'
-          : error.request
-            ? 'Unable to reach the server. Check your internet connection and try again.'
-            : error.message || 'Unable to sign in.');
-
       console.error('Login failed', {
         code: error.code,
         status: error.response?.status,
         message: error.message,
       });
-      Alert.alert('Sign In Failed', message);
+      Alert.alert('Sign In Failed', getApiErrorMessage(error, 'Unable to sign in.'));
     } finally {
       setLoading(false);
     }
   };
+
+  if (checkingSession) {
+    return <SkeletonLoader variant="boot" />;
+  }
 
   return (
     <View style={styles.mainContainer}>

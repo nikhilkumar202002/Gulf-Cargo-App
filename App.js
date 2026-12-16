@@ -16,6 +16,7 @@ import CargoEditScreen from './src/screens/CargoEditScreen';
 import EditProfileScreen from './src/screens/EditProfileScreen';
 import ChangePasswordScreen from './src/screens/ChangePasswordScreen';
 import SkeletonLoader from './src/components/SkeletonLoader';
+import { navigationRef } from './src/navigation/navigationRef';
 
 const Stack = createStackNavigator();
 
@@ -33,7 +34,7 @@ export default function App() {
 
   return (
     <UserProvider> 
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <Stack.Navigator 
           initialRouteName="Splash"
           screenOptions={{

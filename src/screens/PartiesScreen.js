@@ -1,150 +1,93 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
-  TextInput, RefreshControl, Modal, Pressable, Alert
+  TextInput, RefreshControl, Modal, Pressable, Alert, ActivityIndicator
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import colors from '../styles/colors';
 import { getSenderParties, getReceiverParties, deleteParty } from '../services/partiesServices'; 
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import SkeletonLoader from '../components/SkeletonLoader';
+import usePaginatedParties from '../hooks/usePaginatedParties';
+import { getApiErrorMessage } from '../utils/apiError';
 
 export default function PartiesScreen() {
   const [activeTab, setActiveTab] = useState('sender'); 
-  const [loadingSender, setLoadingSender] = useState(false);
-  const [loadingReceiver, setLoadingReceiver] = useState(false);
-  const [senderData, setSenderData] = useState([]);
-  const [receiverData, setReceiverData] = useState([]);
-  const [senderError, setSenderError] = useState(null);
-  const [receiverError, setReceiverError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filteredData, setFilteredData] = useState([]);
   const [selectedParty, setSelectedParty] = useState(null);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const navigation = useNavigation();
   const isFocused = useIsFocused();
 
-  const fetchSenderParties = async () => {
-    setLoadingSender(true);
-    setSenderError(null);
-    try {
-      const response = await getSenderParties();
-      const list = response?.data?.data || response?.data || [];
-      setSenderData(list);
-      setSenderError(null);
-      if (activeTab === 'sender') {
-        setFilteredData(list);
-      }
-    } catch (error) {
-      setSenderError(error?.message || "Failed to load senders. Check your connection.");
-      setSenderData([]);
-    } finally {
-      setLoadingSender(false);
-    }
-  };
+  const senders = usePaginatedParties(getSenderParties);
+  const receivers = usePaginatedParties(getReceiverParties);
+  const current = activeTab === 'sender' ? senders : receivers;
 
-  const fetchReceiverParties = async () => {
-    setLoadingReceiver(true);
-    setReceiverError(null);
-    try {
-      const response = await getReceiverParties();
-      const list = response?.data?.data || response?.data || [];
-      setReceiverData(list);
-      setReceiverError(null);
-      if (activeTab === 'receiver') {
-        setFilteredData(list);
-      }
-    } catch (error) {
-      setReceiverError(error?.message || "Failed to load receivers. Check your connection.");
-      setReceiverData([]);
-    } finally {
-      setLoadingReceiver(false);
-    }
-  };
-
-  const getCurrentData = () => activeTab === 'sender' ? senderData : receiverData;
-  const isCurrentLoading = () => activeTab === 'sender' ? loadingSender : loadingReceiver;
-  const getCurrentError = () => activeTab === 'sender' ? senderError : receiverError;
-
-  useEffect(() => {
-    if (activeTab === 'sender') {
-      setFilteredData(senderData);
-    } else {
-      setFilteredData(receiverData);
-    }
-  }, [activeTab, senderData, receiverData]);
-
+  // Reload both lists whenever the tab is shown (picks up edits / deletions).
   useEffect(() => {
     if (isFocused) {
-      fetchSenderParties();
-      fetchReceiverParties();
+      senders.refresh();
+      receivers.refresh();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFocused]);
 
-  const handleSearch = (text) => {
-    setSearchQuery(text);
-    const currentData = activeTab === 'sender' ? senderData : receiverData;
-    
-    if (text) {
-      const lower = text.toLowerCase();
-      const filtered = currentData.filter(item => 
-        (item.name && item.name.toLowerCase().includes(lower)) ||
-        (item.phone && item.phone.toString().includes(lower)) ||
-        (item.mobile && item.mobile.toString().includes(lower))
-      );
-      setFilteredData(filtered);
-    } else {
-      setFilteredData(currentData);
-    }
-  };
+  // Derived instead of stored: the search used to be wiped every time data reloaded.
+  const filteredData = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return current.items;
+    return current.items.filter(item =>
+      (item.name && item.name.toLowerCase().includes(query)) ||
+      [item.phone, item.mobile, item.contact_number, item.whatsapp_number]
+        .some(v => v && String(v).includes(query))
+    );
+  }, [current.items, searchQuery]);
+
+  const handleSearch = (text) => setSearchQuery(text);
 
   const handleMenuAction = async (action) => {
     setMenuVisible(false);
-    if (!selectedParty) return;
+    const party = selectedParty;
+    if (!party) return;
 
     switch (action) {
       case 'view':
-        navigation.navigate('PartyDetails', { id: selectedParty.id });
+        navigation.navigate('PartyDetails', { id: party.id });
         break;
-      case 'edit':
-        // Route based on party's customer_type_id (1=Sender, 2=Receiver)
-        // Convert to number to handle both string and number formats from API
-        const typeId = Number(selectedParty.customer_type_id);
-        const editScreen = typeId === 1 ? 'EditSender' : 'EditReceiver';
-        navigation.navigate(editScreen, { id: selectedParty.id });
+      case 'edit': {
+        // Route based on the party's own type (1 = Sender, 2 = Receiver)
+        const typeId = Number(party.customer_type_id || (activeTab === 'sender' ? 1 : 2));
+        navigation.navigate(typeId === 1 ? 'EditSender' : 'EditReceiver', { id: party.id });
         break;
+      }
       case 'delete':
         Alert.alert(
           "Delete Party", 
-          `Confirm deletion of ${selectedParty.name}?`,
+          `Confirm deletion of ${party.name}?`,
           [
             { text: "Cancel", style: "cancel" },
             { 
               text: "Delete", 
               style: "destructive", 
               onPress: async () => {
-                  try {
-                      const isLoading = activeTab === 'sender' ? setLoadingSender : setLoadingReceiver;
-                      isLoading(true);
-                      await deleteParty(selectedParty.id);
-                      
-                      // Remove from both data sources
-                      setSenderData(prev => prev.filter(p => p.id !== selectedParty.id));
-                      setReceiverData(prev => prev.filter(p => p.id !== selectedParty.id));
-                      
-                      // Update filtered data
-                      setFilteredData(prev => prev.filter(p => p.id !== selectedParty.id));
-                  } catch(e) {
-                      Alert.alert("Error", "Failed to delete party");
-                  } finally {
-                      const isLoading = activeTab === 'sender' ? setLoadingSender : setLoadingReceiver;
-                      isLoading(false);
-                  }
+                setDeleting(true);
+                try {
+                  await deleteParty(party.id);
+                  senders.setItems(prev => prev.filter(p => p.id !== party.id));
+                  receivers.setItems(prev => prev.filter(p => p.id !== party.id));
+                } catch (e) {
+                  Alert.alert("Error", getApiErrorMessage(e, "Failed to delete party"));
+                } finally {
+                  setDeleting(false);
+                }
               } 
             }
           ]
         );
+        break;
+      default:
         break;
     }
   };
@@ -246,22 +189,16 @@ export default function PartiesScreen() {
       </View>
 
       {/* 2. List Body */}
-      {isCurrentLoading() && !searchQuery ? (
+      {current.loading && current.items.length === 0 ? (
         <SkeletonLoader variant="list" count={5} />
-      ) : getCurrentError() ? (
+      ) : current.error && current.items.length === 0 ? (
         <View style={styles.errorContainer}>
             <MaterialCommunityIcons name="wifi-off" size={48} color="#E53935" />
             <Text style={styles.errorTitle}>Connection Error</Text>
-            <Text style={styles.errorMessage}>{getCurrentError()}</Text>
+            <Text style={styles.errorMessage}>{current.error}</Text>
             <TouchableOpacity 
               style={styles.retryButton}
-              onPress={() => { 
-                if (activeTab === 'sender') {
-                  fetchSenderParties();
-                } else {
-                  fetchReceiverParties();
-                }
-              }}
+              onPress={current.refresh}
             >
               <Text style={styles.retryButtonText}>Retry</Text>
             </TouchableOpacity>
@@ -269,17 +206,15 @@ export default function PartiesScreen() {
       ) : (
         <FlatList
           data={filteredData}
-          keyExtractor={(item) => item.id?.toString()}
+          keyExtractor={(item, index) => (item.id != null ? String(item.id) : `party-${index}`)}
           renderItem={renderItem}
           contentContainerStyle={styles.listInside}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={isCurrentLoading()} onRefresh={() => { 
-            if (activeTab === 'sender') {
-              fetchSenderParties();
-            } else {
-              fetchReceiverParties();
-            }
-          }} tintColor={colors.primary} />}
+          refreshControl={<RefreshControl refreshing={current.loading || deleting} onRefresh={current.refresh} tintColor={colors.primary} />}
+          // Search filters what is loaded, so keep paging while searching too
+          onEndReached={current.loadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={current.loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null}
           ListEmptyComponent={
             <View style={styles.emptyState}>
               <MaterialCommunityIcons name="account-off-outline" size={48} color="#E2E8F0" />

@@ -33,22 +33,13 @@ export default function ChangePasswordScreen() {
       return;
     }
 
-    setSaving(true);
-    try {
-      // TODO: Implement password change API call
-      // const response = await changePassword({
-      //   current_password: form.currentPassword,
-      //   new_password: form.newPassword,
-      // });
-
-      // For now, just show success
-      Alert.alert('Success', 'Password changed successfully');
-      navigation.goBack();
-    } catch (error) {
-      Alert.alert('Error', 'Could not change password');
-    } finally {
-      setSaving(false);
-    }
+    // There is no password-change endpoint in the API yet. Previously this screen
+    // reported "Password changed successfully" without changing anything, so users
+    // believed their password had changed. Be honest until the endpoint exists.
+    Alert.alert(
+      'Not available yet',
+      'Password changes are not available in the app yet. Please ask your administrator to reset your password.'
+    );
   };
 
   return (

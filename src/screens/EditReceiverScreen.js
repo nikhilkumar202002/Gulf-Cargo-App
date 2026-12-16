@@ -13,11 +13,14 @@ import {
 import BottomSheetSelect from './cargo_wizard/components/BottomSheetSelect';
 import colors from '../styles/colors'; 
 import SkeletonLoader from '../components/SkeletonLoader';
+import { useUser } from '../context/UserContext';
+import { getApiErrorMessage } from '../utils/apiError';
 
 export default function EditReceiverScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const { id } = route.params;
+  const { userData } = useUser();
 
   // --- MASTER DATA ---
   const [countries, setCountries] = useState([]);
@@ -148,9 +151,9 @@ export default function EditReceiverScreen() {
         name: party.name || '',
         email: party.email || '',
         contact_code: party.contact_code || '+966',
-        contact_number: party.contact_number || '',
+        contact_number: String(party.contact_number || ''),
         whatsapp_code: party.whatsapp_code || '+966',
-        whatsapp_number: party.whatsapp_number || '',
+        whatsapp_number: String(party.whatsapp_number || ''),
         customer_type_id: party.customer_type_id || 2,
         country_id: party.country_id || '',
         country_name: countryName,
@@ -168,7 +171,7 @@ export default function EditReceiverScreen() {
       });
 
     } catch(e) {
-      Alert.alert("Error", "Failed to load receiver details");
+      Alert.alert("Error", getApiErrorMessage(e, "Failed to load receiver details"));
       navigation.goBack();
     } finally {
       setFetching(false);
@@ -211,39 +214,45 @@ export default function EditReceiverScreen() {
   };
 
   const handleSubmit = async () => {
+     if (!String(form.name).trim()) return Alert.alert("Required", "Full name is required");
      setSaving(true);
      try {
-        const formData = new FormData();
+        // Plain JSON: PHP/Laravel does not parse multipart bodies on PATCH, so the
+        // old FormData request reached the server with empty fields.
+        // country_id / state_id were also never sent, so those edits were lost.
+        const payload = {
+          name: String(form.name).trim(),
+          email: String(form.email || '').trim(),
+          contact_code: form.contact_code || '+966',
+          contact_number: String(form.contact_number || '').trim(),
+          whatsapp_code: form.whatsapp_code || '+966',
+          whatsapp_number: String(form.whatsapp_number || '').trim(),
+          customer_type_id: 2, // Receiver
+          country_id: form.country_id || null,
+          state_id: form.state_id || null,
+          city: String(form.city || '').trim(),
+          post: String(form.post || '').trim(),
+          postal_code: String(form.postal_code || '').trim(),
+          address: String(form.address || '').trim(),
+          document_type_id: form.document_type_id || null,
+          document_id: String(form.document_id || '').trim(),
+        };
+
+        // District: a real id from the list, or free text when the state has no districts
+        const hasRealDistrictId = form.district_id && form.district_id !== 'saved-district';
+        if (!manualDistrict && hasRealDistrictId) payload.district_id = form.district_id;
+        else if (form.district_name) payload.district_name = form.district_name;
         
-        // Only append essential fields for receiver update
-        formData.append('name', form.name || '');
-        formData.append('email', form.email || '');
-        formData.append('contact_code', form.contact_code || '+966');
-        formData.append('contact_number', form.contact_number || '');
-        formData.append('whatsapp_code', form.whatsapp_code || '+966');
-        formData.append('whatsapp_number', form.whatsapp_number || '');
-        formData.append('customer_type_id', 2); // Receiver
-        formData.append('city', form.city || '');
-        formData.append('post', form.post || '');
-        formData.append('postal_code', form.postal_code || '');
-        formData.append('address', form.address || '');
-        formData.append('document_type_id', form.document_type_id || '');
-        formData.append('document_id', form.document_id || '');
+        const response = await updateParty(id, payload);
         
-        // Handle District Logic
-        if(!manualDistrict && form.district_id) formData.append('district_id', form.district_id);
-        else if(manualDistrict && form.district_name) formData.append('district_name', form.district_name);
-        
-        const response = await updateParty(id, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-        
-        if(response.data.success || response.status === 200) {
+        if (response.data?.success !== false) {
             Alert.alert("Success", "Receiver updated successfully", [{ text: "OK", onPress: () => navigation.goBack() }]);
         } else {
-            Alert.alert("Error", response.data.message || "Update failed");
+            Alert.alert("Error", response.data?.message || "Update failed");
         }
 
      } catch(e) {
-        Alert.alert("Error", "Failed to update receiver: " + (e.response?.data?.message || e.message));
+        Alert.alert("Error", getApiErrorMessage(e, "Failed to update receiver"));
      } finally {
         setSaving(false);
      }
@@ -384,17 +393,6 @@ export default function EditReceiverScreen() {
                         </View>
                     </View>
                     
-                    <View style={{marginTop: 10}}>
-                        <Text style={styles.label}>Upload File</Text>
-                        <TouchableOpacity style={styles.uploadBtn}>
-                            <View style={{flexDirection:'row', alignItems:'center', gap: 8}}>
-                                <View style={styles.chooseFileBtn}>
-                                    <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>Choose Files</Text>
-                                </View>
-                                <Text style={{color: '#999', fontSize: 12}}>No file chosen</Text>
-                            </View>
-                        </TouchableOpacity>
-                    </View>
                 </View>
             </View>
             
@@ -403,7 +401,7 @@ export default function EditReceiverScreen() {
             </TouchableOpacity>
 
             <View style={styles.footerInfo}>
-                <Text style={styles.footerText}>Branch: GULF CARGO KSA RIYADH</Text>
+                <Text style={styles.footerText}>Branch: {(userData?.branchName || 'Gulf Cargo').toUpperCase()}</Text>
             </View>
         </ScrollView>
 
