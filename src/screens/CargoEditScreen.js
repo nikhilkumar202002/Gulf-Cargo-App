@@ -162,7 +162,7 @@ const buildForm = (cargo, lookups) => {
     delivery_type_id: resolveLookupId(lookups.delivery, cargo.delivery_type_id, cargo.delivery_type),
     date: toDateInput(cargo.date),
     time: toTimeInput(cargo.time) || '00:00',
-    lrl_tracking_code: String(cargo.lrl_tracking_code || cargo.tracking_code || ''),
+    lrl_tracking_code: String(cargo.lrl_tracking_code || ''),
     special_remarks: String(cargo.special_remarks || ''),
     vat_percentage: cargo.vat_percentage,
   };
@@ -174,8 +174,29 @@ const buildForm = (cargo, lookups) => {
     form[`quantity_${key}`] = hasValue(qty) ? String(toNumber(qty)) : '';
     form[`unit_rate_${key}`] = hasValue(rate) ? String(toNumber(rate)) : '';
   });
+
+  // The API may return only totals (total_cost, bill_charges, vat_cost, net_total)
+  // with no per-row breakdown. Recomputing from empty rows would save net_total = 0,
+  // so seed the rows from the totals to reproduce them exactly.
+  if (!hasChargeBreakdown(cargo)) {
+    const weight = sumBoxWeights(parseBoxes(cargo)) || toNumber(cargo.total_weight);
+    const totalCost = toNumber(cargo.total_cost);
+    const billCharges = toNumber(cargo.bill_charges);
+    const vatCost = toNumber(cargo.vat_cost);
+    const discount = Math.round((totalCost + billCharges + vatCost - toNumber(cargo.net_total)) * 100) / 100;
+
+    if (weight > 0 && totalCost) form.unit_rate_total_weight = String(Number((totalCost / weight).toFixed(6)));
+    if (billCharges) form.carried_bill_charges = String(billCharges);
+    if (vatCost) { form.quantity_vat_amount = '1'; form.unit_rate_vat_amount = String(vatCost); }
+    if (discount > 0) { form.quantity_discount = '1'; form.unit_rate_discount = String(discount); }
+  }
   return form;
 };
+
+const hasChargeBreakdown = (cargo) =>
+  CHARGE_ROWS.some(({ key }) =>
+    ['quantity_', 'unit_rate_', 'amount_'].some((prefix) => hasValue(cargo[`${prefix}${key}`]))
+  );
 
 export default function CargoEditScreen() {
   const route = useRoute();
@@ -870,6 +891,11 @@ export default function CargoEditScreen() {
         {/* CHARGES & FEES SECTION */}
         <View style={styles.section}>
           <SectionHeader title="Charges & Fees" icon="calculator" />
+          {cargo && !hasChargeBreakdown(cargo) ? (
+            <Text style={{ color: '#92400E', backgroundColor: '#FFFBEB', borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 12 }}>
+              This bill only has totals saved, so they were loaded as the freight rate per kg and VAT. Its existing bill charges are kept as they are. The net total is unchanged until you edit a value.
+            </Text>
+          ) : null}
           
           {/* Main Charges Table */}
           <View style={styles.chargesCard}>

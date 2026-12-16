@@ -64,12 +64,11 @@ export default function CargoScreen() {
     quantity_additional_packing_charge: 0, unit_rate_additional_packing_charge: 0, amount_additional_packing_charge: 0,
     quantity_insurance: 0, unit_rate_insurance: 0, amount_insurance: 0,
     quantity_awb_fee: 1, unit_rate_awb_fee: 0, amount_awb_fee: 0,
-    // VAT uses the same *_vat keys as the Charges step, the edit screen and the API.
-    // (It used to be *_vat_amount here, so the submitted VAT could differ from the screen.)
-    quantity_vat: 1, unit_rate_vat: 0, amount_vat: 0,
+    // VAT row uses the API's *_vat_amount columns everywhere (Charges step, Review,
+    // submit and edit), so what the user sees is exactly what is saved.
+    quantity_vat_amount: 1, unit_rate_vat_amount: 0, amount_vat_amount: 0,
     quantity_volume_weight: 0, unit_rate_volume_weight: 0, amount_volume_weight: 0,
     quantity_discount: 0, unit_rate_discount: 0, amount_discount: 0,
-    quantity_other_charges: 0, unit_rate_other_charges: 0, amount_other_charges: 0,
     
     boxes: [{ weight: '', items: [{ name: '', qty: '1', weight: '' }] }], no_of_pieces: 0, sender: null, receiver: null, collected_by: null 
   }), [branchId, branchName, userId]);
@@ -132,10 +131,6 @@ export default function CargoScreen() {
       no_of_boxes: formData.boxes.length,
       no_of_pieces: formData.boxes.length,
       vat_percentage: toNumber(formData.vat_percentage).toFixed(2),
-      // Legacy aliases of the VAT row, kept in case the API still reads them
-      quantity_vat_amount: formData.quantity_vat,
-      unit_rate_vat_amount: formData.unit_rate_vat,
-      amount_vat_amount: charges.amount_vat,
       items: formData.boxes.flatMap((box, boxIndex) => 
         box.items.map((item, itemIndex) => ({
           slno: itemIndex + 1,

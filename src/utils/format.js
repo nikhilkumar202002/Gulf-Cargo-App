@@ -14,6 +14,10 @@ export const parseDate = (value) => {
   if (!value) return null;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
   const str = String(value).trim();
+  // Date-only "YYYY-MM-DD" is a calendar date, not UTC midnight (which shows as
+  // 03:00 in Riyadh, or the previous day west of UTC).
+  const dateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]));
   const isoLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(str) ? str.replace(' ', 'T') : str;
   const date = new Date(isoLike);
   return Number.isNaN(date.getTime()) ? null : date;

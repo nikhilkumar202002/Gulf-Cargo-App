@@ -3,9 +3,13 @@
 // amounts the user sees are exactly the amounts sent to the API and printed on the bill.
 //
 //   total_cost   = Total Weight row (qty x rate)
-//   bill_charges = duty + packing + additional packing + insurance + AWB + volume weight + other
+//   bill_charges = duty + packing + additional packing + insurance + AWB + volume weight
+//                  (+ carried_bill_charges, see below)
 //   vat_cost     = VAT row
 //   net_total    = total_cost + bill_charges + vat_cost - discount
+//
+// Row keys are the API column names: quantity_<key>, unit_rate_<key>, amount_<key>
+// (checked against GET /cargo/{id}; note VAT is "vat_amount", not "vat").
 
 export const CHARGE_ROWS = [
   { label: 'Total Weight', key: 'total_weight', readOnlyQty: true },
@@ -14,15 +18,14 @@ export const CHARGE_ROWS = [
   { label: 'Additional Packing Charges', key: 'additional_packing_charge' },
   { label: 'Insurance', key: 'insurance' },
   { label: 'AWB Fee', key: 'awb_fee' },
-  { label: 'VAT Amount', key: 'vat' },
+  { label: 'VAT Amount', key: 'vat_amount' },
   { label: 'Volume Weight', key: 'volume_weight' },
-  { label: 'Other Charges', key: 'other_charges' },
   { label: 'Discount', key: 'discount', isDeduction: true },
 ];
 
 export const BILL_CHARGE_KEYS = [
   'duty', 'packing_charge', 'additional_packing_charge', 'insurance',
-  'awb_fee', 'volume_weight', 'other_charges',
+  'awb_fee', 'volume_weight',
 ];
 
 // Accepts numbers, numeric strings, "1,5" (comma decimal) and Arabic-Indic digits.
@@ -55,8 +58,12 @@ export const computeCharges = (form) => {
   });
 
   const totalCost = amount.total_weight;
-  const billCharges = BILL_CHARGE_KEYS.reduce((sum, key) => sum + amount[key], 0);
-  const vatCost = amount.vat;
+  // "Other Charges" is not shown: the API has no other_charges columns, so the row was
+  // never saved. carried_bill_charges is an app-only value used when a bill comes back
+  // with totals but no per-row breakdown, so its existing Bill Charges are kept.
+  const billCharges =
+    BILL_CHARGE_KEYS.reduce((sum, key) => sum + amount[key], 0) + round2(toNumber(form.carried_bill_charges));
+  const vatCost = amount.vat_amount;
   const netTotal = totalCost + billCharges + vatCost - amount.discount;
 
   result.total_cost = round2(totalCost).toFixed(2);

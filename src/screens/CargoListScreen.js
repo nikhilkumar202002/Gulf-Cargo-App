@@ -174,9 +174,10 @@ export default function CargoListScreen() {
     const bookingNo = item.booking_no || `#${item.id}`;
     // Local date + time. The old code mixed a UTC date with a local time (wrong day
     // after midnight in KSA) and crashed the whole list on an unparseable date.
-    const stamp = item.created_at || item.date;
-    const dateStr = formatLocalDate(stamp) || String(item.date || '-');
-    const timeStr = formatLocalTime(stamp) || (item.time ? String(item.time).slice(0, 5) : '--:--');
+    // The list API sends the bill's own date ("2026-12-16") and time ("11:57:00");
+    // prefer those, and only fall back to created_at.
+    const dateStr = item.date ? formatLocalDate(item.date) || String(item.date) : formatLocalDate(item.created_at) || '-';
+    const timeStr = item.time ? String(item.time).slice(0, 5) : formatLocalTime(item.created_at) || '--:--';
     
     // Safety check for boxes/weight
     const boxCount = item.no_of_boxes || (Array.isArray(item.boxes) ? item.boxes.length : 0);
