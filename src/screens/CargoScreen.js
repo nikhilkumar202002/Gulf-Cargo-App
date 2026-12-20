@@ -42,6 +42,7 @@ export default function CargoScreen() {
   const branchId = userData?.branch_id || '';
   const branchName = userData?.branchName || '';
   const userId = userData?.id || '';
+  const userBranch = userData?.branch || null;
 
   useLayoutEffect(() => {
     StatusBar.setHidden(false, 'slide');
@@ -77,13 +78,13 @@ export default function CargoScreen() {
 
     setInvoiceLoading(true);
     try {
-      const nextInvoiceNumber = await getNextInvoiceNumber(bId);
+      const nextInvoiceNumber = await getNextInvoiceNumber(bId, userBranch);
       setFormData(prev => ({ ...prev, booking_no: nextInvoiceNumber || prev.booking_no }));
     } catch (error) {
     } finally {
       setInvoiceLoading(false);
     }
-  }, []);
+  }, [userBranch]);
 
   useEffect(() => {
     setFormData(prev => ({ ...prev, branch_id: branchId, branch_name: branchName, name_id: userId }));
@@ -147,6 +148,9 @@ export default function CargoScreen() {
     submittingRef.current = true;
     setLoading(true);
     try {
+      if (!submitData.booking_no) {
+        submitData.booking_no = await getNextInvoiceNumber(submitData.branch_id, userBranch).catch(() => '');
+      }
       const response = await createCargo(submitData);
       if (response.data?.success === false) {
         Alert.alert("Error", response.data?.message || "Failed to create cargo");
